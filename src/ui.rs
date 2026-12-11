@@ -73,6 +73,8 @@ pub enum UserEvent {
     Drag(Option<usize>),
     /// Files dropped anywhere on the window: off to the Files tab.
     Drop(Vec<std::path::PathBuf>),
+    /// Mic loudness 0..1, 20 Hz while recording. Only a visible window hears it.
+    Level(f32),
 }
 
 static PROXY: OnceLock<Mutex<EventLoopProxy<UserEvent>>> = OnceLock::new();
@@ -96,6 +98,10 @@ pub fn echo_to_stdout() { ECHO.store(true, std::sync::atomic::Ordering::Relaxed)
 /// "The world changed, re-render." Cheap; the loop coalesces nothing and
 /// doesn't need to — these are rare.
 pub fn push_state() { post(UserEvent::Refresh) }
+
+/// Mic level for the Core scope. Its own event, not `push`: twenty a second
+/// is worth skipping the JSON for, and a hidden window drops it unsent.
+pub fn level(v: f32) { post(UserEvent::Level(v)) }
 
 struct Settings { window: Window, view: WebView }
 
@@ -183,6 +189,12 @@ pub fn run(state: Arc<State>, open_at_start: bool) -> Result<()> {
                 if let Some(s) = &settings { s.send(&ipc::envelope("files_drag", &serde_json::json!({ "on": false }))); }
                 let added = crate::transcribe::add(&state, paths);
                 if let Some(s) = &settings { s.send(&ipc::envelope("files_added", &added)); }
+            }
+
+            Event::UserEvent(UserEvent::Level(v)) => {
+                if let Some(s) = settings.as_ref().filter(|s| s.window.is_visible()) {
+                    s.send(&format!(r#"{{"ev":"level","data":{v:.3}}}"#));
+                }
             }
 
             Event::UserEvent(UserEvent::Refresh) => {

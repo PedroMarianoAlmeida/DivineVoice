@@ -10,8 +10,10 @@
   corner ticks grow when you look at them. All 40 themes still work: the new
   look is mixed from their `--io-*` colours.
 - **Core is a stage.** The status word glitches between states, a ring of
-  bars around the mic shows what it's doing (waiting, listening, thinking;
-  a picture of the state, not a mic level), and on release it burns into
+  bars around the mic is your voice while you hold the key (a real mic level,
+  measured every 50 ms on the capture thread, sent only to a visible window)
+  and a sweep while it thinks. Audio gets a level meter fed by the same
+  number. On release the ring burns into
   particles that fly into a window showing what the last runs delivered.
   The release → text number rolls like an odometer.
 - **The chosen thing gets the comet rim:** the output mode, the active model,

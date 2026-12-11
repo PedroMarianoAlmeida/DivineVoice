@@ -135,7 +135,14 @@ fn record(cmds: &Receiver<Cmd>, max_ms: u32, want: Option<&str>) -> Result<(Vec<
 
     let t0 = Instant::now();
     let cap = Duration::from_millis(max_ms as u64);
+    let mut seen = 0usize;
     loop {
+        // The level for the Core scope: this thread already wakes every 50 ms,
+        // so it reads what the callback appended since last time. The
+        // callback stays dumb; the lock is held for one pass over ~50 ms of
+        // samples, microseconds.
+        let v = { let s = sink.lock(); let v = level(&s[seen.min(s.len())..]); seen = s.len(); v };
+        crate::ui::level(v);
         match cmds.recv_timeout(Duration::from_millis(50)) {
             Ok(Cmd::Stop) | Err(RecvTimeoutError::Disconnected) => break,
             Ok(Cmd::Start) => {} // autorepeat leaked through somehow; already recording
@@ -151,6 +158,14 @@ fn record(cmds: &Receiver<Cmd>, max_ms: u32, want: Option<&str>) -> Result<(Vec<
 
     let native = std::mem::take(&mut *sink.lock());
     Ok((native, rate, released))
+}
+
+/// Loudness of a slice as 0..1 for the UI: RMS in dBFS, -60 dB (room) → 0,
+/// -10 dB (shouting into it) → 1. Empty slice is silence.
+fn level(x: &[f32]) -> f32 {
+    if x.is_empty() { return 0.0; }
+    let rms = (x.iter().map(|s| s * s).sum::<f32>() / x.len() as f32).sqrt();
+    ((20.0 * rms.max(1e-6).log10() + 60.0) / 50.0).clamp(0.0, 1.0)
 }
 
 /// One generic stream builder instead of one copy-pasted closure per sample

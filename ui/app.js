@@ -479,6 +479,8 @@ function viewAudio() {
       <p class="desc">Pinned by name, so Windows reshuffling its default device can't hijack you. Unplugged? We fall back to the default.</p>
       <div class="row">${select('input_device', opts, 'flex:1')}
         <button class="btn ghost" data-act="mics">${I.refresh}Rescan</button></div>
+      <span class="label" style="display:block;margin-top:16px">level<b>音量</b> <span class="dim" style="letter-spacing:0;text-transform:none;font-weight:500">· hold ${keycaps(c.hotkey, 'small')} to see it move</span></span>
+      ${vuHtml()}
     </section>
     <section class="card">
       ${h2('Clip limits', '長さ')}
@@ -1452,13 +1454,14 @@ const burstAt = (el, n = 22, P = 1) => {
 
 // ── the stage: the scope around the mic, and the words flying out ────────
 //
-// There is no live mic level from Rust, so the scope never pretends to be
-// one: it is a picture of the STATE. Idle: a still ring, zero frames.
-// Recording: a wave runs around it. Transcribing: a sweep. On the way from
-// recording to transcribing, the ring burns into particles that fly to the
-// window on the right.
+// Recording: the bars are your voice. Rust measures the mic every 50 ms
+// (audio.rs, `level` events, 0..1) and the ring follows it: fast up, slow
+// down, like a VU needle. A wave runs around the ring so it reads as sound,
+// but its height is the level. Idle: a still ring, zero frames.
+// Transcribing: a sweep. On the way out of recording the ring burns into
+// particles that fly to the window on the right.
 
-const SCOPE = { raf: 0, t0: 0, mode: 'idle', burn: 0 };
+const SCOPE = { raf: 0, t0: 0, mode: 'idle', burn: 0, lv: 0, lvT: 0 };
 const scopeGeo = () => {
   const cv = $('#scope'), st = $('#stage'), mic = $('#mic');
   if (!cv || !st || !mic) return null;
@@ -1474,10 +1477,13 @@ const scopeDraw = (now = performance.now()) => {
   const { x, w, h, cx, cy } = g, t = (now - SCOPE.t0) / 1000, mode = SCOPE.mode, N = 72;
   x.clearRect(0, 0, w, h);
   const burn = SCOPE.burn ? Math.min(1, (now - SCOPE.burn) / 420) : 0;
+  SCOPE.lv += (SCOPE.lvT - SCOPE.lv) * (SCOPE.lvT > SCOPE.lv ? 0.45 : 0.1);
+  const lv = SCOPE.lv;
+  $('#mic')?.style.setProperty('--lv', lv.toFixed(3));
   for (let i = 0; i < N; i++) {
     const a = (i / N) * Math.PI * 2 - Math.PI / 2;
     let len;
-    if (mode === 'recording') len = 10 + 26 * (0.5 + 0.5 * Math.sin(a * 3 - t * 5)) * (0.6 + 0.4 * Math.sin(a * 7 + t * 3.1));
+    if (mode === 'recording') { const wv = (0.5 + 0.5 * Math.sin(a * 3 - t * 5)) * (0.6 + 0.4 * Math.sin(a * 7 + t * 3.1)); len = 4 + 3 * wv + 44 * lv * (0.45 + 0.55 * wv); }
     else if (mode === 'transcribing') { const d = ((a - t * 4) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2); len = 3 + 16 * Math.max(0, 1 - d / 1.2); }
     else len = 3 + 1.5 * Math.sin(a * 6);
     len *= 1 - burn;
@@ -1524,11 +1530,22 @@ const stageSync = (prev) => {
   $('#statej').textContent = MODE_JP[mode]?.[1] || '';
   $('#sth').innerHTML = stageHint();
   SCOPE.mode = mode;
+  if (mode !== 'recording') { SCOPE.lvT = 0; vuSet(0); }
   if (prev === 'recording' && mode !== 'recording') { SCOPE.burn = performance.now(); scopeFly(); }
   if (mode === 'recording') SCOPE.burn = 0;
   $('#tgt')?.classList.toggle('hit', mode === 'injecting');
   scopeLoop();
 };
+/// Audio page's meter: 32 cells, green → amber → accent, lit up to the level.
+const VU_N = 32;
+const vuHtml = () => `<div class="vu" id="vu">${Array.from({ length: VU_N }, (_, i) => `<i class="${i >= VU_N * 0.85 ? 'h' : i >= VU_N * 0.65 ? 'w' : ''}"></i>`).join('')}</div>`;
+const vuSet = (v) => {
+  const vu = document.getElementById('vu');
+  if (!vu) return;
+  const n = Math.round(v * VU_N);
+  [...vu.children].forEach((c, i) => c.classList.toggle('on', i < n));
+};
+
 // The state word drops its glitch class when the glitch is over.
 document.addEventListener('animationend', (e) => { if (e.target.id === 'state') e.target.classList.remove('swap'); });
 
@@ -1655,6 +1672,12 @@ const ON = {
     else if (S.page === 'general') { const b = $('#tgt-body'); if (b) b.innerHTML = tgtBody(true); }
   },
   toast: (d) => toast(d.kind, d.msg),
+  // 20 Hz while recording, only while the window is visible (ui.rs).
+  level: (v) => {
+    if (S.snap?.status.mode !== 'recording') return;
+    SCOPE.lvT = v;
+    vuSet(v);
+  },
 
   // ── benchmark ──
   bench_take: (d) => {

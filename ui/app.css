@@ -529,7 +529,8 @@ body.recording .keys.big kbd, .keys.big kbd.dn {
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 0); mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 0);
   background: color-mix(in oklab, var(--acc) 18%, transparent); }
 .mic .wav { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--acc); opacity: 0; }
-.app[data-st=recording] .mic .core { background: radial-gradient(circle at 35% 30%, var(--g1), var(--acc) 70%); color: var(--on); transform: scale(1.06); }
+.mic { --lv: 0; }
+.app[data-st=recording] .mic .core { background: radial-gradient(circle at 35% 30%, var(--g1), var(--acc) 70%); color: var(--on); transform: scale(calc(1.02 + var(--lv) * .16)); transition: background .3s, color .3s; }
 .app[data-st=recording] .mic .ring { background: var(--acc); }
 .app[data-st=recording] .mic .wav { animation: wave 1.1s ease-out infinite; }
 .app[data-st=recording] .mic .wav:nth-of-type(2) { animation-delay: .37s; }
@@ -601,6 +602,14 @@ body.recording .keys.big kbd, .keys.big kbd.dn {
 @keyframes dhid { from { transform: translateX(0); } to { transform: translateX(-60%); } }
 .demo .d-cur { display: inline-block; width: .55em; height: 1.05em; background: var(--acc); vertical-align: -2px; animation: blip 1s steps(2) infinite; }
 .tile.on .demo { border-color: color-mix(in oklab, var(--acc) 40%, var(--line)); }
+
+/* ── audio: the level meter, fed by Rust's `level` events ────────────── */
+
+.vu { display: flex; gap: 3px; height: 34px; align-items: flex-end; margin-top: 8px; }
+.vu i { flex: 1; height: 100%; border-radius: 2px; background: var(--s3); transition: background .06s; }
+.vu i.on { background: var(--ok); }
+.vu i.on.w { background: var(--warn); }
+.vu i.on.h { background: var(--acc); }
 
 /* ── models ─────────────────────────────────────────────────────────── */
 
