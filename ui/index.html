@@ -6,8 +6,10 @@
 
   Description: The Settings Shell.
                Served from inside the exe via dv://. No web server, no bundler,
-               no node_modules. Just three files and spite. Titlebar is ours; the
-               Windows one is gone.
+               no node_modules. Just a handful of files and spite. Crown on top,
+               rail on the left with hex numbers, page in the middle, bar at the
+               bottom. Titlebar is ours; the Windows one is gone. One canvas on
+               top of everything for sparks. Fonts ride inside the exe too.
 
   Author: Magnus Leatti (layer07)
   URL: https://kernelriot.com
@@ -29,19 +31,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DivineVoice</title>
   <link rel="icon" href="data:,">
+  <link rel="preload" href="/fonts/kodemono.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-  <div class="app">
+  <!-- the hanko's ink: a stamp is never a clean vector -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="ink"><feTurbulence type="fractalNoise" baseFrequency=".75" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.5" result="d"/><feColorMatrix in="n" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.6 2.1" result="m"/><feComposite in="d" in2="m" operator="in"/></filter></svg>
+  <div class="app" id="app" data-st="idle">
     <header class="titlebar" id="titlebar">
       <div class="tb-brand">
         <svg class="tb-glyph" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M2 6 6 2h16v16l-4 4H2z" class="g-frame"/>
-          <path d="M6 12h1.5M9 8v8M12 5v14M15 9v6M18 11v2" class="g-wave"/>
+          <rect x="2" y="2" width="20" height="20" rx="5" class="g-frame"/>
+          <path d="M7 10v4M10 7v10M14 9v6M17 11v2" class="g-wave"/>
         </svg>
         <span class="wordmark">DIVINE<b>//</b>VOICE</span>
-        <span class="tb-crumb" id="tb-crumb">/ core</span>
+        <span class="tb-crumb" id="tb-crumb"></span>
       </div>
       <div class="tb-drag"></div>
       <div class="tb-status" id="tb-status"></div>
@@ -66,6 +71,8 @@
     <main id="page" tabindex="-1"></main>
     <footer class="bar" id="bar"></footer>
   </div>
+  <div class="wm" aria-hidden="true">神声</div>
+  <canvas id="fx" aria-hidden="true"></canvas>
   <div id="toasts" aria-live="polite"></div>
   <script src="/themes.js"></script>
   <script src="/speed.js"></script>

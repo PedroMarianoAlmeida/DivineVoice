@@ -226,10 +226,10 @@ pub fn run(state: Arc<State>, open_at_start: bool) -> Result<()> {
 
 fn hotkey_learn_abort() { crate::hotkey::cancel_learn() }
 
-/// Fixed window size, in logical px. Every page is laid out to fit inside it;
-/// if you add a page that needs more, the page is wrong, not the window.
-pub const WIN_W: f64 = 1100.0;
-pub const WIN_H: f64 = 720.0;
+/// Fixed window size, in logical px. Not resizable, not maximisable. A tall
+/// page scrolls inside itself; the crown, the rail and the bar never move.
+pub const WIN_W: f64 = 1200.0;
+pub const WIN_H: f64 = 780.0;
 
 enum Chrome { Drag, Hide, Close }
 
@@ -334,6 +334,11 @@ const ASSETS: &[(&str, &str, &[u8])] = &[
     ("/speed.js",    "text/javascript; charset=utf-8", include_bytes!("../ui/speed.js")),
     // 634 KB, 121 frames of a pink pixel devil-cat jumping. Worth every byte.
     ("/mascot.webp", "image/webp",                     include_bytes!("../ui/mascot.webp")),
+    // The UI's own type, so it looks the same offline on every box. Both OFL.
+    // JetBrains Mono cut down to Latin, punctuation, arrows and boxes (fontTools).
+    ("/fonts/kodemono.woff2",             "font/woff2", include_bytes!("../ui/fonts/kodemono.woff2")),
+    ("/fonts/jetbrainsmono-regular.woff2", "font/woff2", include_bytes!("../ui/fonts/jetbrainsmono-regular.woff2")),
+    ("/fonts/jetbrainsmono-bold.woff2",    "font/woff2", include_bytes!("../ui/fonts/jetbrainsmono-bold.woff2")),
 ];
 
 fn serve(state: &State, req: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {

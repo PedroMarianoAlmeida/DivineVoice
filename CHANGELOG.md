@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+**The settings window speaks DivineTerminal now.**
+
+- **New skin, same app.** Kode Mono and JetBrains Mono (both OFL, inside the
+  exe, so it looks the same offline), a rail with hex numbers and a sliding
+  ink, page heads with the kanji in outline and a gradient word, cards whose
+  corner ticks grow when you look at them. All 40 themes still work: the new
+  look is mixed from their `--io-*` colours.
+- **Core is a stage.** The status word glitches between states, a ring of
+  bars around the mic shows what it's doing (waiting, listening, thinking;
+  a picture of the state, not a mic level), and on release it burns into
+  particles that fly into a window showing what the last runs delivered.
+  The release → text number rolls like an odometer.
+- **The chosen thing gets the comet rim:** the output mode, the active model,
+  the race winner. Output modes carry a tiny live demo of how each one types.
+- **Engine card** gets a model picker (installed models) and a load line.
+- **Speed bars race:** each grows for as long as its number says. **Perf**
+  gets the median split of a run (resample, queue, asr, deliver) as one bar,
+  from the times Rust already measures. **Benchmark's** grade is an ink hanko.
+- **Window is 1200×780** (was 1100×720), still fixed, still no maximise. Tall
+  pages scroll inside; the crown, rail and bar stay put.
+
 ## 0.5.0 · 2026-11-04
 
 **Files: the voice notes you don't have time to hear.**

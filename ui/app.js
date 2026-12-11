@@ -108,18 +108,21 @@ const S = {
 
 const cfg = () => S.snap.config;
 
+/// The rail: hex number, the kanji the page wears, and the line on top of it.
+/// `line` is HTML we wrote, never user data: the <i> becomes the gradient word.
 const PAGES = {
-  general:  { name: 'Core',     icon: I.core,     view: () => viewGeneral() },
-  files:    { name: 'Files',    icon: I.files,    view: () => viewFiles() },
-  models:   { name: 'Models',   icon: I.models,   view: () => viewModels() },
-  audio:    { name: 'Audio',    icon: I.audio,    view: () => viewAudio() },
-  perf:     { name: 'Perf',     icon: I.perf,     view: () => viewPerf() },
-  bench:    { name: 'Benchmark', icon: I.bench,   view: () => viewBench() },
-  speed:    { name: 'Speed',    icon: I.speed,    view: () => viewSpeed() },
-  history:  { name: 'History',  icon: I.history,  view: () => viewHistory() },
-  advanced: { name: 'Advanced', icon: I.advanced, view: () => viewAdvanced() },
-  about:    { name: 'About',    icon: I.about,    view: () => viewAbout() },
+  general:  { name: 'Core',      jp: '核',   icon: I.core,     line: 'Hold it. <i>Say it.</i> Let go.',            view: () => viewGeneral() },
+  files:    { name: 'Files',     jp: '書類', icon: I.files,    line: 'Voice notes you <i>won\'t play.</i>',         view: () => viewFiles() },
+  models:   { name: 'Models',    jp: '模型', icon: I.models,   line: 'Every brain, <i>all local.</i>',               view: () => viewModels() },
+  audio:    { name: 'Audio',     jp: '音',   icon: I.audio,    line: 'What it <i>hears.</i>',                        view: () => viewAudio() },
+  perf:     { name: 'Perf',      jp: '性能', icon: I.perf,     line: 'Every clip, <i>timed.</i>',                    view: () => viewPerf() },
+  bench:    { name: 'Benchmark', jp: '試験', icon: I.bench,    line: 'Same tape. <i>Graded.</i>',                    view: () => viewBench() },
+  speed:    { name: 'Speed',     jp: '速度', icon: I.speed,    line: 'Measured, <i>not guessed.</i>',                view: () => viewSpeed() },
+  history:  { name: 'History',   jp: '履歴', icon: I.history,  line: 'What you <i>said.</i>',                        view: () => viewHistory() },
+  advanced: { name: 'Advanced',  jp: '詳細', icon: I.advanced, line: 'Knobs for people who <i>read the source.</i>', view: () => viewAdvanced() },
+  about:    { name: 'About',     jp: '概要', icon: I.about,    line: '',                                             view: () => viewAbout() },
 };
+const hexOf = (id) => `0x${String(Object.keys(PAGES).indexOf(id)).padStart(2, '0')}`;
 
 const OUTPUT = [
   { id: 'paste',       name: 'Paste',       how: 'Clipboard + Ctrl+V, your clipboard restored after.', tags: ['local', 'any language', 'instant'] },
@@ -165,6 +168,13 @@ const MODE_TEXT = {
   transcribing: 'Transcribing',
   injecting: 'Typing',
 };
+/// Same four states in the terminal's second language: [crown pill, stage line].
+const MODE_JP = {
+  idle:         ['待機', '待機中 · ready'],
+  recording:    ['録音', '録音中 · listening'],
+  transcribing: ['変換', '変換中 · thinking'],
+  injecting:    ['入力', '入力中 · typing'],
+};
 
 // ── shared view bits ─────────────────────────────────────────────────────
 
@@ -172,7 +182,17 @@ const keycaps = (binding, size = '') => `<span class="keys ${size}">${
   String(binding).split(/\+(?!$)/).map((k) => `<kbd>${esc(k)}</kbd>`).join('<span class="plus">+</span>')
 }</span>`;
 
-const head = (title, sub) => `<header class="page-head"><h1>${esc(title)}</h1>${when(sub, `<p>${sub}</p>`)}</header>`;
+/// Page head: the kanji in outline, `0x00 · CORE`, a line with one gradient
+/// word, then the sub. `title` is kept for the pages that pass one; the rail
+/// already knows the rest.
+const head = (title, sub) => {
+  const p = PAGES[S.page];
+  const line = p.line ? p.line.replace(/<i>(.*?)<\/i>/, '<span class="grad">$1</span>') : esc(title);
+  return `<header class="page-head"><span class="hx">${p.jp}</span><p class="hn">${hexOf(S.page)} · ${esc(p.name.toUpperCase())}</p>
+    <h1>${line}</h1>${when(sub, `<p class="sub">${sub}</p>`)}</header>`;
+};
+/// Card title with its kanji, the terminal way.
+const h2 = (title, jp, extra = '') => `<h2>${title}${when(jp, ` <b class="j">${jp}</b>`)}${extra}</h2>`;
 
 const sw = (key, on, label) =>
   `<label class="switch"><input type="checkbox" data-key="${key}" ${on ? 'checked' : ''}><i></i><span>${label}</span></label>`;
@@ -239,84 +259,131 @@ const modelState = () => {
 
 // ── pages ────────────────────────────────────────────────────────────────
 
-function heroHtml() {
+/// What the stage says under the state word, per mode.
+function stageHint() {
   const mode = S.snap.status.mode;
   const toggle = cfg().hotkey_mode === 'toggle';
-  const hint = mode === 'idle'
+  return mode === 'idle'
     ? `${toggle ? 'Tap' : 'Hold'} ${keycaps(cfg().hotkey, 'small')} ${toggle ? 'to start, tap again to send.' : 'and talk. Let go to send.'}`
     : mode === 'recording' ? (toggle ? 'Listening. Tap the shortcut again to send.' : 'Listening. Let go to send.')
     : mode === 'transcribing' ? 'Parakeet is chewing on it…' : 'Putting words in your cursor.';
-  return `<section class="card hero" id="hero">
-    <div class="orb ${mode}"></div>
-    <div><div class="label">status</div><div class="big ${mode}">${MODE_TEXT[mode] || mode}</div><div class="sub">${hint}</div></div>
-    <div class="spacer"></div>
-    <div class="hero-side">
-      <div class="status-line"><span class="dot ${modelState().cls}"></span>${esc(activeModelName())}</div>
-      <label class="switch" title="Starts in the tray when you log in. No admin, nothing outside your user."><input type="checkbox" data-act="autostart" ${S.snap.autostart ? 'checked' : ''}><i></i><span class="dim">Start with Windows</span></label>
+}
+
+/// The window that got the text, as far as we know it: what the last runs
+/// delivered, in numbers (Perf's rule: never your words). With History on,
+/// the newest transcript sits under them, because you asked us to keep it.
+function tgtBody(fresh = false) {
+  const runs = (S.snap.perf?.entries || []).slice(0, 4).reverse();
+  const last = cfg().history ? S.snap.history[0] : null;
+  const lines = runs.map((e, i) => `<div class="ln ${fresh && i === runs.length - 1 ? 'new' : ''}"><span class="pr">❯</span> deliver --${esc(e.mode.replace('_', '-'))} · ${e.words} word${e.words === 1 ? '' : 's'} · ${(e.audio_ms / 1000).toFixed(1)}s → <b>${f1(e.total_ms)} ms</b></div>`).join('');
+  return `${lines || '<div class="ln">nothing delivered yet</div>'}
+    ${when(last, () => `<div class="tx ${fresh ? 'new' : ''}">${esc(last.text)}</div>`)}
+    <div class="ln"><span class="pr">❯</span> <span class="cur"></span></div>`;
+}
+
+function stageHtml() {
+  const mode = S.snap.status.mode, c = cfg(), ms = modelState();
+  const lat = S.snap.perf?.entries[0]?.total_ms;
+  return `<section class="stage" id="stage">
+    <div class="tone"></div><canvas id="scope" aria-hidden="true"></canvas>
+    <div class="stl">
+      <span class="label">status<b>状態</b></span>
+      <div class="state" id="state">${esc(MODE_TEXT[mode] || mode)}</div>
+      <div class="statej" id="statej">${MODE_JP[mode]?.[1] || ''}</div>
+      <p class="sth" id="sth">${stageHint()}</p>
+      <div class="lat"><span>release → text</span><span class="big"><b class="odo" id="lat" data-odo="${lat == null ? '—' : Math.round(lat)}" data-k="lat"></b></span><span>ms</span>
+        <span class="chip" title="${esc(langHint())}">${I.globe}${esc(c.language)}</span></div>
+      <div class="st-foot">
+        <div class="status-line"><span class="dot ${ms.cls}"></span>${esc(activeModelName())}</div>
+        <label class="switch" title="Starts in the tray when you log in. No admin, nothing outside your user."><input type="checkbox" data-act="autostart" ${S.snap.autostart ? 'checked' : ''}><i></i><span>Start with Windows</span></label>
+      </div>
+    </div>
+    <div class="mic" id="mic" aria-hidden="true"><span class="wav"></span><span class="wav"></span><span class="wav"></span><span class="ring"></span>
+      <span class="core">${I.audio}</span><span class="tag">${c.hotkey_mode === 'toggle' ? 'TAP' : 'HOLD'} ${keycaps(c.hotkey, 'small')}</span></div>
+    <div class="tgt" id="tgt">
+      <div class="tbar"><i></i><i></i><i></i><span class="tn">your cursor · last delivered</span><span class="chip">${esc(c.inject_mode.replace('_', ' ').toUpperCase())}</span></div>
+      <div class="tbody" id="tgt-body">${tgtBody()}</div>
+      <div class="tfoot">${c.history ? 'history on: the newest words stay here' : 'numbers only · turn on History to see the words'}</div>
     </div>
   </section>`;
 }
+
+/// Tiny live demos: how each output mode puts "hello world" in a window.
+const DEMO = {
+  paste:       '<span class="pr">❯</span> <span class="d-paste">hello world</span><br><span class="dim">ctrl+v</span>',
+  unicode:     '<span class="pr">❯</span> <span class="d-type">hello world</span><span class="d-cur"></span><br><span class="dim">sendinput</span>',
+  paste_plain: '<span class="pr">PS&gt;</span> <span class="d-paste">hello world</span><br><span class="dim">ctrl+shift+v</span>',
+  type:        '<span class="d-hid">0x23 0x12 0x26 0x26 0x18 0x39 0x11 0x18 0x13 0x26 0x20</span><span class="d-type">hello world</span>',
+};
+const OUT_JP = { paste: '貼付', unicode: '文字', paste_plain: '素貼', type: '打鍵' };
 
 function viewGeneral() {
   const c = cfg();
   const learn = S.learning
     ? `<div class="learning"><span class="rec"></span>Press your new shortcut now… <span class="spacer"></span><kbd>Esc</kbd>&nbsp;cancels</div>`
-    : when(S.learnErr, `<div class="learning" style="border-color:var(--io-error);color:var(--io-error);background:var(--io-error-subtle)">${esc(S.learnErr)}</div>`);
+    : when(S.learnErr, () => `<div class="learning err">${esc(S.learnErr)}</div>`);
   const tiles = OUTPUT.map((o) => {
     const hidOff = o.hid && !S.snap.interception;
-    return `<button class="tile ${c.inject_mode === o.id ? 'on' : ''}" data-act="set" data-k="inject_mode" data-v="${o.id}">
+    return `<button class="tile rim ${c.inject_mode === o.id ? 'on' : ''}" data-act="set" data-k="inject_mode" data-v="${o.id}">
       <span class="radio"></span>
-      <span class="t-name">${esc(o.name)}${when(o.hid, hidOff ? '<span class="pill err">driver off</span>' : '<span class="pill ok">driver on</span>')}</span>
+      <span class="t-name">${esc(o.name)} <b>${OUT_JP[o.id] || ''}</b>${when(o.hid, hidOff ? '<span class="pill err">driver off</span>' : '<span class="pill ok">driver on</span>')}</span>
       <span class="t-how">${esc(o.how)}${when(hidOff, () => ` Without the driver it falls back to Unicode. ${driverLink()}`)}</span>
+      <span class="demo" aria-hidden="true">${DEMO[o.id] || ''}</span>
       <span class="t-tags">${o.tags.map((t) => `<span class="chip">${t}</span>`).join('')}</span>
     </button>`;
   }).join('');
+  const keys = keycaps(c.hotkey, 'big').replace('class="keys big', `class="keys big${S.learning ? ' rec' : ''}${S.slam ? ' slam' : ''}`);
+  S.slam = false;
 
-  return `${head('Core', 'Hold the shortcut, say the thing, let go.')}
-    ${heroHtml()}
-    <section class="card">
-      <div class="row" style="flex-wrap:nowrap">
-        <div style="flex:1;min-width:0">
-          <h2>Shortcut</h2>
-          <p class="desc" style="margin:0">${c.hotkey_mode === 'hold' ? 'Hold to talk, release to send.' : 'Tap to start, tap again to send.'} Any chord works, even a lone <span class="mono">RAlt</span>.</p>
+  return `${head('Core', 'The words land wherever your cursor is. Nothing leaves this machine.')}
+    ${stageHtml()}
+    <div class="g2">
+      <section class="card">
+        ${h2('Shortcut', '鍵')}
+        <p class="desc" style="margin:0">${c.hotkey_mode === 'hold' ? 'Hold to talk, release to send.' : 'Tap to start, tap again to send.'} Any chord works, even a lone <span class="mono">RAlt</span>.</p>
+        <div class="keys-row">${keys}${when(S.learning, '<span class="keys"><span class="ask">press it…</span></span>')}</div>
+        <div class="crow">
+          <div class="seg" title="Hold: walkie-talkie. Toggle: for monologues.">
+            <button class="${c.hotkey_mode === 'hold' ? 'on' : ''}" data-act="set" data-k="hotkey_mode" data-v="hold">Hold</button>
+            <button class="${c.hotkey_mode === 'toggle' ? 'on' : ''}" data-act="set" data-k="hotkey_mode" data-v="toggle">Toggle</button>
+          </div>
+          <span class="spacer"></span>
+          <button class="btn ${S.learning ? '' : 'primary'}" data-act="learn">${S.learning ? 'Cancel' : 'Rebind'}</button>
         </div>
-        ${keycaps(c.hotkey, 'big')}
-        <div class="seg" title="Hold: walkie-talkie. Toggle: for monologues.">
-          <button class="${c.hotkey_mode === 'hold' ? 'on' : ''}" data-act="set" data-k="hotkey_mode" data-v="hold">Hold</button>
-          <button class="${c.hotkey_mode === 'toggle' ? 'on' : ''}" data-act="set" data-k="hotkey_mode" data-v="toggle">Toggle</button>
-        </div>
-        <button class="btn ${S.learning ? '' : 'primary'}" data-act="learn">${S.learning ? 'Cancel' : 'Rebind'}</button>
-      </div>
-      ${learn}
-    </section>
-    ${engineCard()}
+        ${learn}
+      </section>
+      ${engineCard()}
+    </div>
     <section class="card">
-      <h2>Output</h2>
-      <p class="desc">How the text gets from us to your cursor.</p>
+      ${h2('Output', '出力')}
+      <p class="desc" style="margin:0">How the text gets from us to your cursor.</p>
       <div class="tiles">${tiles}</div>
     </section>`;
 }
 
-/// Core ▸ Engine: where it runs and what language it listens for. One click
-/// swaps CPU ⇄ GPU (the model reloads in the background; dictation keeps
-/// working on the old one until the new one is warm).
+/// Core ▸ Engine: where it runs, which model, what language it listens for.
+/// One click swaps CPU ⇄ GPU (the model reloads in the background; dictation
+/// keeps working on the old one until the new one is warm).
 function engineCard() {
-  const c = cfg(), m = S.snap.model;
+  const c = cfg(), m = S.snap.model, s = S.snap;
   const where = m.state === 'ready' ? `<b>${esc(DEV_LONG[m.device] || m.device)}</b> · ${m.load_ms} ms load` : esc(m.state);
   const segs = devices().map((d) => devBtn(d, c.device === d.device)).join('');
   const langs = LANGS.map(([k, n]) => `<option value="${k}" ${c.language === k ? 'selected' : ''}>${n}</option>`).join('');
-  return `<section class="card">
-    <div class="row" style="flex-wrap:nowrap">
-      <div style="flex:1;min-width:0">
-        <h2 style="margin:0">Engine</h2>
-        <p class="desc" style="margin:2px 0 0">${m.state === 'missing'
-          ? 'No model yet: <a class="link" data-act="page" data-page="models">pick one →</a>'
-          : `${esc(activeModelName())} on ${where}`}</p>
-      </div>
-      <div class="seg" aria-label="device">${segs}</div>
-      <span title="${esc(langHint())}">${select('language', langs, 'width:150px')}</span>
+  const inst = installed();
+  const models = [...(s.custom_model || !inst.some((x) => x.id === s.active_model) ? [`<option value="" selected disabled>${esc(activeModelName())}</option>`] : []),
+    ...inst.map((x) => `<option value="${esc(x.id)}" ${x.id === s.active_model ? 'selected' : ''}>${esc(x.name)}</option>`)].join('');
+  return `<section class="card eng">
+    ${h2('Engine', '機関')}
+    <p class="desc" style="margin:0">${m.state === 'missing'
+      ? 'No model yet: <a class="link" data-act="page" data-page="models">pick one →</a>'
+      : `${esc(activeModelName())} on ${where}`}</p>
+    <div class="crow" style="margin-top:14px">
+      <div class="seg devs" aria-label="device">${segs}</div>
+      <span title="${esc(langHint())}">${select('language', langs, 'width:136px')}</span>
     </div>
-    ${when(m.state === 'ready' && m.note, engineNote)}
+    ${when(inst.length > 1, () => `<div class="crow" style="margin-top:10px"><span class="select" style="flex:1"><select data-model-use aria-label="model">${models}</select></span></div>`)}
+    <div class="ldline ${esc(m.state)}"><i></i></div>
+    ${engineNote()}
   </section>`;
 }
 
@@ -348,7 +415,7 @@ function modelCard(m) {
   const partial = !m.installed && m.on_disk > 0;
 
   const actions = active
-    ? `<span class="pill">active</span>`
+    ? `<span class="pill act">active</span>`
     : busy ? `<button class="btn ghost" data-act="model_cancel">Cancel</button>`
     : m.installed
       ? `<button class="btn ${confirming ? 'danger' : 'ghost'}" data-act="model_delete" data-id="${m.id}">${I.trash}${confirming ? 'Sure?' : 'Delete'}</button>
@@ -356,7 +423,7 @@ function modelCard(m) {
       : `<button class="btn primary" data-act="model_download" data-id="${m.id}">${I.dl}${dl?.error ? 'Retry' : partial ? 'Resume' : 'Download'}</button>`;
 
   const pct = dl ? Math.min(100, (dl.done / Math.max(dl.total, 1)) * 100) : 0;
-  return `<div class="model ${active ? 'active' : ''}" data-model="${m.id}">
+  return `<div class="model rim ${active ? 'active on' : ''}" data-model="${m.id}">
     <div class="model-top">
       <div class="model-id">
         <div class="model-name">${esc(m.name)}<span class="chip">${I.globe}${esc(m.langs)}</span>
@@ -384,11 +451,11 @@ function viewModels() {
     <div class="status-line"><span class="dot ${ms.cls}"></span>${esc(activeModelName())} — ${esc(ms.text)}</div>
     ${when(s.model.error, () => `<div class="err-line" style="padding:8px 0 0">${esc(s.model.error)}</div>`)}
     ${when(custom, () => `<div class="section-label">active · custom folder</div>
-      <div class="model active"><div class="model-top">
+      <div class="model rim active on"><div class="model-top">
         <div class="model-id"><div class="model-name">${esc(activeModelName())}<span class="chip">hand-picked</span></div>
           <div class="model-blurb mono">${esc(cfg().model_dir)}</div></div>
         <span></span>
-        <div class="model-acts"><button class="btn ghost" data-act="open" data-what="model_dir">${I.folder}Open</button><span class="pill">active</span></div>
+        <div class="model-acts"><button class="btn ghost" data-act="open" data-what="model_dir">${I.folder}Open</button><span class="pill act">active</span></div>
       </div></div>`)}
     ${when(installed.length, () => `<div class="section-label">downloaded</div>${installed.map(modelCard).join('')}`)}
     ${when(available.length, () => `<div class="section-label">available to download</div>${available.map(modelCard).join('')}`)}
@@ -408,13 +475,13 @@ function viewAudio() {
     .join('');
   return `${head('Audio', 'Which mic, and how long a clip must be before we bother.')}
     <section class="card">
-      <h2>Microphone</h2>
+      ${h2('Microphone', 'マイク')}
       <p class="desc">Pinned by name, so Windows reshuffling its default device can't hijack you. Unplugged? We fall back to the default.</p>
       <div class="row">${select('input_device', opts, 'flex:1')}
         <button class="btn ghost" data-act="mics">${I.refresh}Rescan</button></div>
     </section>
     <section class="card">
-      <h2>Clip limits</h2>
+      ${h2('Clip limits', '長さ')}
       <p class="desc">Shorter than the minimum is a fat-fingered shortcut, not speech.</p>
       <div class="grid2">
         ${num('min_ms', c.min_ms, 'ms', 'discard anything shorter', 0, 5000)}
@@ -427,7 +494,7 @@ function viewHistory() {
   const c = cfg();
   const items = S.snap.history;
   const list = items.length
-    ? `<div class="hist">${items.map((e) => `<div class="h-item">
+    ? `<div class="hist">${items.map((e) => `<div class="h-item ${S.freshHist === e.id ? 'new' : ''}">
         <div class="h-when">${clock(e.id)}<br>${day(e.id)} · ${ago(e.id)}</div>
         <div><div class="h-text">${esc(e.text)}</div>
           <div class="h-meta">${(e.audio_ms / 1000).toFixed(1)}s audio → ${e.asr_ms} ms</div></div>
@@ -436,6 +503,7 @@ function viewHistory() {
           <button class="btn ghost danger" title="Delete" data-act="history_delete" data-id="${e.id}">${I.trash}</button>
         </div></div>`).join('')}</div>`
     : `<div class="empty">${c.history ? 'Nothing yet. Say something.' : 'History is off. Nothing is being kept.'}</div>`;
+  S.freshHist = null;
   return `${head('History', 'Recent transcripts, on this machine only. Off by default.')}
     <section class="card">
       <div class="row">${sw('history', c.history, 'Keep history')}
@@ -608,7 +676,7 @@ const wps = (e) => (e.words ? e.words / (e.asr_ms / 1000) : NaN);
 const tile = (label, value, unit, sub = '', hero = false) => `
   <div class="stat ${hero ? 'hero-stat' : ''}">
     <div class="label">${label}</div>
-    <div class="stat-v">${value}<span class="stat-u">${unit}</span></div>
+    <div class="stat-v"><b class="odo" data-odo="${esc(value)}" data-k="${esc(label)}"></b><span class="stat-u">${unit}</span></div>
     ${when(sub, `<div class="stat-sub">${sub}</div>`)}
   </div>`;
 
@@ -688,9 +756,10 @@ function viewPerf() {
              tax == null ? 'needs cold + warm' : '1st clip vs rest')}
     </div>
     <section class="card">
-      <h2>Latency per run <span class="dim mono" style="font-size:12px;font-weight:400">${entries.length} / ${cfg().perf_max}</span></h2>
-      <p class="desc" style="margin-bottom:6px">Median split: resample ${f1(med('resample_ms'))} · queue ${f1(med('queue_ms'))} · asr ${f1(med('asr_ms'))} · deliver ${f1(med('inject_ms'))} ms. Hover a bar for its breakdown.</p>
+      ${h2('Latency per run', '履歴', ` <span class="dim" style="font-size:12px;font-weight:500">${entries.length} / ${cfg().perf_max}</span>`)}
+      <p class="desc" style="margin-bottom:6px">Release → text delivered, one bar per run. Hover a bar for its breakdown.</p>
       <div class="chart-wrap">${perfChart(entries, s.p50_total_ms)}<div class="tip" id="tip"></div></div>
+      ${perfPipe(med)}
     </section>
     <div class="section-label">runs · newest first
       <span class="spacer"></span>
@@ -700,6 +769,16 @@ function viewPerf() {
     <div class="table-wrap"><table class="runs">
       <thead><tr><th>time</th><th>audio</th><th>words</th><th>total ms</th><th>asr ms</th><th>deliver ms</th><th>speed</th><th>words/s</th><th class="tl">mode</th><th class="tl"></th></tr></thead>
       <tbody>${rows}</tbody></table></div>`;
+}
+
+/// Where a run's time goes: the median of each stage over the runs we kept,
+/// as one bar. Measured per run by Rust, never estimated here.
+function perfPipe(med) {
+  const parts = [['resample', med('resample_ms')], ['queue', med('queue_ms')], ['asr', med('asr_ms')], ['deliver', med('inject_ms')]];
+  const sum = parts.reduce((a, [, v]) => a + (v || 0), 0) || 1;
+  return `<span class="label" style="display:block;margin-top:14px">median split<b>内訳</b></span>
+    <div class="pipe">${parts.map(([k, v]) => `<div style="flex-grow:${Math.max(v || 0, sum * 0.004)}" title="${k} ${f1(v)} ms">${v / sum > 0.12 ? `${k} ${f1(v)}` : ''}</div>`).join('')}</div>
+    <div class="pipe-k">${parts.map(([k, v], i) => `<span><i style="background:${['color-mix(in oklab,var(--acc) 35%,var(--s3))', 'color-mix(in oklab,var(--g3) 60%,var(--s3))', 'var(--acc)', 'var(--g1)'][i]}"></i>${k} <b style="color:var(--fg)">${f1(v)}</b> ms</span>`).join('')}</div>`;
 }
 
 /// Hover tooltip for chart bars. One delegated listener; the hit rects are
@@ -850,7 +929,7 @@ function result() {
 const opSpan = (o, i) => {
   const word = o.op === 'del' ? o.r : (o.h ?? o.w);
   if (!word) return '';
-  const tip = o.op === 'sub' ? ` title="expected: ${esc(o.r)}"` : o.op === 'del' ? ' title="missed"' : o.op === 'ins' ? ' title="not in the script"' : '';
+  const tip = o.op === 'sub' ? ` data-ref="${esc(o.r)}"` : o.op === 'del' ? ' title="missed"' : o.op === 'ins' ? ' title="not in the script"' : '';
   // Already-revealed words render settled (`done`) so a re-render mid-reveal
   // doesn't re-shimmer the whole paragraph.
   return `<span class="w ${o.op} ${i < S.bench.revealed ? 'on done' : ''}" data-i="${i}"${tip}>${esc(word)}</span>`;
@@ -904,13 +983,19 @@ function benchScores() {
   if (!r) return '';
   const s = r.score, g = grade(s.wer);
   const done = S.bench.revealed >= s.ops.length;
-  return `<div class="stats bstats ${done ? 'in' : ''}">
+  // The hanko slams once per verdict, not on every repaint of this strip.
+  const key = `${S.bench.view}|${s.wer}|${r.ms}`, fresh = done && S.bench.stamped !== key;
+  if (fresh) {
+    S.bench.stamped = key;
+    if (['S', 'A'].includes(g)) setTimeout(() => { const el = document.querySelector('#bscores .grade-l'); if (el) burstAt(el, 34, 1.3); }, 260);
+  }
+  return `<div class="stats bstats ${done ? 'in' : ''} ${fresh ? 'fresh' : ''}">
     ${tile('accuracy', pct(1 - Math.min(s.wer, 1)), '%', `${s.ref_words - s.errors}/${s.ref_words} words`, true)}
     ${tile('wer', pct(s.wer), '%', `${s.errors} error${s.errors === 1 ? '' : 's'}`)}
     ${tile('asr', f1(r.ms), 'ms', r.sub)}
     ${tile('speed', f1(r.audio_ms / Math.max(r.ms, 0.1)), '×rt', `${(r.audio_ms / 1000).toFixed(1)}s of audio`)}
     ${tile(r.paceLabel, f1(r.pace), 'wpm', 'words per minute')}
-    <div class="stat grade g-${g}"><div class="label">grade</div><div class="grade-l">${g}</div></div>
+    <div class="stat grade g-${g}"><div class="label">grade<b>評価</b></div><div class="grade-l">${g}</div></div>
   </div>`;
 }
 
@@ -932,7 +1017,7 @@ function raceBoard() {
     : '<span class="dim">queued</span>';
   return `<div class="section-label">race · same tape · ${lineupSummary(r.lineup)} ${when(!r.running && best, '· click a row to see what it heard')}</div>
     <div class="board">${order.map((x, i) => `
-      <div class="b-row ${best && x.id === best.id && !r.running ? 'best' : ''} ${S.bench.view === x.id ? 'viewing' : ''}" ${x.score ? `data-act="bench_view" data-id="${esc(x.id)}"` : ''}>
+      <div class="b-row ${best && x.id === best.id && !r.running ? 'best rim on' : ''} ${S.bench.view === x.id ? 'viewing' : ''}" ${x.score ? `data-act="bench_view" data-id="${esc(x.id)}"` : ''}>
         <span class="b-rank">${r.running ? '·' : x.score ? `#${i + 1}` : '–'}</span>
         <span class="b-name">${esc(x.name)} ${engChip(x.engine)}<span class="chip dev ${x.device === 'cpu' ? '' : 'gpu'}">${DEV[x.device] || x.device}</span></span>
         <span class="b-phase">${phase(x)}</span>
@@ -968,7 +1053,7 @@ function viewBench() {
 
 // Targeted refreshers: the reveal timer and race events must not rebuild the
 // whole page (it would restart animations and steal focus).
-const benchPart = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+const benchPart = (id, html) => paintPart(document.getElementById(id), html);
 const refreshBench = () => {
   if (S.page !== 'bench') return;
   benchPart('bstat', benchStatus());
@@ -1090,9 +1175,13 @@ function viewSpeed() {
     const v = val(r, d), err = r.dev[d]?.error;
     if (err) return `<div class="sp-bar ${d} na" title="${esc(err)}"><span class="sp-v">won't run here</span></div>`;
     if (!(v > 0)) return `<div class="sp-bar ${d} na"><span class="sp-v">—</span></div>`;
-    return `<div class="sp-bar ${d} ${v > cap ? 'over' : ''}" data-sp="${esc(r.id)}|${d}">
+    // The race: every bar grows for as long as its number says, so the slow
+    // ones arrive last. Cut bars take the full time and then some.
+    return `<div class="sp-bar ${d} ${v > cap ? 'over' : ''}" data-sp="${esc(r.id)}|${d}" style="--t:${raceT(r, d)}s">
       <i style="width:calc((100% - 62px) * ${Math.max(0.015, Math.min(v, cap) / cap).toFixed(4)})"></i><span class="sp-v">${fms(v)}</span></div>`;
   };
+  const raceT = (r, d) => { const v = val(r, d); return v > 0 ? (0.35 + 1.5 * Math.min(v, cap * 1.15) / cap).toFixed(2) : 0.3; };
+  const rowT = (r) => Math.max(...SP_DEVS.map((d) => Number(raceT(r, d)))) + 0.1;
   // Who wins this metric for this model, and by how much.
   const verdict = (r) => {
     const [c, g] = SP_DEVS.map((d) => val(r, d));
@@ -1110,7 +1199,7 @@ function viewSpeed() {
   const gpuWins = SPEED.rows.filter((r) => val(r, 'directml', 'idle') > 0 && val(r, 'directml', 'idle') < val(r, 'cpu', 'idle')).length;
   const rig = SPEED.rig;
 
-  return `${head('Speed', 'Measured, not guessed. One machine, every model, CPU vs GPU. Yours will differ: <a class="link" data-act="page" data-page="bench">race it →</a>')}
+  return `${head('Speed', 'One machine, every model, CPU vs GPU. Yours will differ: <a class="link" data-act="page" data-page="bench">race it →</a>')}
     <div class="row sp-rig">
       <span class="chip">${I.speed}${esc(rig.cpu)}</span><span class="chip">${esc(rig.gpu)}</span>
       <span class="chip">${esc(rig.ram)}</span><span class="chip">${esc(rig.threads)} threads</span>
@@ -1128,8 +1217,8 @@ function viewSpeed() {
         <span class="spacer"></span>
         <span class="sp-key"><i class="cpu"></i>CPU</span><span class="sp-key"><i class="directml"></i>DirectML</span>
       </div>
-      <p class="desc" style="margin:6px 0 10px">${m.long} Lower is better.</p>
-      <div class="sp-rows">${rows.map((r) => `<div class="sp-row">
+      <p class="desc" style="margin:12px 0 10px">${m.long} Lower is better.</p>
+      <div class="sp-rows">${rows.map((r) => `<div class="sp-row" style="--t:${rowT(r).toFixed(2)}s">
         <div class="sp-name"><b>${esc(r.name)}</b>${engChip(r.engine)}</div>
         <div class="sp-bars">${SP_DEVS.map((d) => bar(r, d)).join('')}</div>
         ${verdict(r)}
@@ -1165,7 +1254,7 @@ function viewAdvanced() {
   return `${head('Advanced', 'Knobs for people who read the source.')}
     <div class="cols">
       <section class="card">
-        <h2>Typing</h2>
+        ${h2('Typing', '打鍵')}
         <p class="desc">Unicode/Type speed and the Paste clipboard dance.</p>
         <div class="grid2">
           ${num('type_delay_ms', c.type_delay_ms, 'ms/char', '0 = flat out · 5 = KVM-safe', 0, 100)}
@@ -1173,17 +1262,17 @@ function viewAdvanced() {
         </div>
       </section>
       <section class="card">
-        <h2>Engine</h2>
+        ${h2('Engine', '機関')}
         <p class="desc">CPU threads for ONNX Runtime ≈ your physical P-cores. Device and language live on <a class="link" data-act="page" data-page="general">Core</a>.</p>
         ${num('intra_threads', c.intra_threads, 'threads', '0 = ORT guesses · change reloads the model', 0, 64)}
       </section>
       <section class="card">
-        <h2>Interception ${S.snap.interception ? '<span class="pill ok">driver on</span>' : `<span class="pill err">driver off</span> ${driverLink()}`}</h2>
+        <h2>Interception <b class="j">傍受</b> ${S.snap.interception ? '<span class="pill ok">driver on</span>' : `<span class="pill err">driver off</span> ${driverLink()}`}</h2>
         <p class="desc">Hardware IDs Type must never inject through, one per line (your KVM's own HID gadget).</p>
         <textarea data-key="skip_hwids" data-lines rows="3" placeholder="VID_1209&amp;PID_4B4D">${esc(c.skip_hwids.join('\n'))}</textarea>
       </section>
       <section class="card">
-        <h2>fbdirector bus</h2>
+        ${h2('fbdirector bus', '転送')}
         <p class="desc">Claim the shortcut so fbdirector doesn't forward it to the remote box.</p>
         <div class="row">${sw('fbdirector', fb, 'Enabled')}
           ${when(fb, () => `${S.snap.status.bus ? '<span class="pill ok">connected</span>' : '<span class="pill warn">waiting</span>'}
@@ -1191,7 +1280,7 @@ function viewAdvanced() {
       </section>
       <section class="card wide">
         <div class="row">
-          <div><h2>Logging</h2><p class="desc" style="margin:0"><span class="mono">debug</span> also logs transcript text. Applies on restart.</p></div>
+          <div>${h2('Logging', '記録')}<p class="desc" style="margin:0"><span class="mono">debug</span> also logs transcript text. Applies on restart.</p></div>
           <span class="spacer"></span>
           ${select('log_level', ['error', 'warn', 'info', 'debug', 'trace']
             .map((l) => `<option ${c.log_level === l ? 'selected' : ''}>${l}</option>`).join(''), 'width:130px')}
@@ -1205,12 +1294,16 @@ function viewAdvanced() {
 function viewAbout() {
   const s = S.snap;
   const link = (url, text) => `<a class="link" data-act="url" data-url="${esc(url)}">${esc(text)}</a>`;
-  return `${head('About')}
-    <section class="card about-hero">
-      <div class="wordmark">DIVINE<b>//</b>VOICE</div>
-      <p class="sec" style="max-width:560px">Local push-to-talk dictation. NVIDIA Parakeet on your CPU or GPU, text wherever your cursor is: through Parsec, through a hardware KVM, through whatever.</p>
-      <div class="row"><span class="pill">v${esc(s.version)}</span><span class="chip">GPL-2.0-or-later</span><span class="chip">no cloud · no telemetry</span></div>
-    </section>
+  return `<div class="about">
+      <div class="about-m"><img src="/mascot.webp" alt="the DivineVoice mascot, a pink pixel devil-cat" draggable="false"></div>
+      <div>
+        <p class="hn">${hexOf('about')} · 概要 · ABOUT</p>
+        <h1>DIVINE<b>//</b>VOICE</h1>
+        <p class="lede">Local push-to-talk dictation. NVIDIA Parakeet on your CPU or GPU, text wherever your cursor is: through Parsec, through a hardware KVM, through whatever.</p>
+        <div class="cave"><b>洞窟版 · cave edition</b><br>Finger hold key. Mouth make words. Finger let go. Words appear. No cloud see words. CPU already awake. GPU want fight? Race. Loser go home.</div>
+        <div class="row"><span class="pill">v${esc(s.version)}</span><span class="chip">GPL-2.0-or-later</span><span class="chip">no cloud · no telemetry</span></div>
+      </div>
+    </div>
     <section class="card">
       <dl class="kv">
         <dt>author</dt><dd>Magnus Leatti (${link('https://github.com/layer07', 'layer07')})</dd>
@@ -1220,16 +1313,224 @@ function viewAbout() {
         <dt>speech model</dt><dd>${link('https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3', 'NVIDIA Parakeet TDT 0.6B')} (CC-BY-4.0) via ${link('https://github.com/altunenes/parakeet-rs', 'parakeet-rs')}</dd>
         <dt>onnx exports</dt><dd>${link('https://huggingface.co/istupakov', 'istupakov on HuggingFace')}</dd>
         <dt>hid driver</dt><dd>${link('https://github.com/oblitum/Interception', 'Interception')} by oblitum, optional</dd>
+        <dt>type</dt><dd>${link('https://github.com/isaozler/kode-mono', 'Kode Mono')} and ${link('https://www.jetbrains.com/lp/mono/', 'JetBrains Mono')}, SIL OFL 1.1, inside the exe</dd>
       </dl>
     </section>`;
 }
 
 // ── chrome: nav + footer ─────────────────────────────────────────────────
 
+/// The rail is built once; after that only `.on` moves, and the ink slides
+/// to it on a spring instead of the highlight blinking from row to row.
 const renderNav = () => {
-  $('#nav').innerHTML = Object.entries(PAGES).map(([id, p]) =>
-    `<button class="nav-item ${S.page === id ? 'on' : ''}" data-act="page" data-page="${id}">${p.icon}<span>${p.name}</span></button>`).join('');
+  const nav = $('#nav');
+  if (!nav.childElementCount) {
+    nav.innerHTML = `<span class="ink" id="nink"></span>${Object.entries(PAGES).map(([id, p]) =>
+      `<button class="nav-item" data-act="page" data-page="${id}" title="${esc(p.name)} · ${p.jp}">${p.icon}<span>${p.name}</span><em>${hexOf(id)}</em></button>`).join('')}`;
+  }
+  let on = null;
+  nav.querySelectorAll('.nav-item').forEach((b) => { const hit = b.dataset.page === S.page; b.classList.toggle('on', hit); if (hit) on = b; });
+  if (on) $('#nink').style.transform = `translateY(${on.offsetTop}px)`;
 };
+
+// ── motion bits: pills that slide, numbers that roll, sparks ─────────────
+//
+// Pages are rebuilt from strings, so anything that should MOVE between two
+// states has to remember the old state across the rebuild: SEG holds where
+// each pill sat, ODO the number each odometer last showed. Both keyed by
+// page + position, so a different page never inherits them.
+
+const SEG = new Map(), ODO = new Map();
+const segKey = (s, i) => `${S.page}:${s.closest('[id]')?.id || ''}:${i}`;
+const segSnap = (root) => root.querySelectorAll('.seg').forEach((s, i) => {
+  const p = s.querySelector('.pl');
+  if (p) SEG.set(segKey(s, i), [p.offsetLeft, p.offsetWidth]);
+});
+const odoH = (v) => [...String(v)].map((d) => (d >= '0' && d <= '9'
+  ? `<span class="od"><span style="transform:translateY(${-d * 1.15}em)">${'0123456789'.split('').map((x) => `<i>${x}</i>`).join('')}</span></span>`
+  : `<span>${esc(d)}</span>`)).join('');
+const odoRoll = (el, v) => {
+  [...String(v)].forEach((d, i) => { const c = el.children[i]; if (c?.classList.contains('od')) c.firstElementChild.style.transform = `translateY(${-d * 1.15}em)`; });
+};
+
+/// After any (re)paint of `root`: pills land where they were, then slide;
+/// odometers start at what they showed, then roll.
+const decorate = (root, entering = false) => {
+  root.querySelectorAll('.seg').forEach((s, i) => {
+    let p = s.querySelector('.pl');
+    if (!p) { p = document.createElement('span'); p.className = 'pl'; s.prepend(p); }
+    const b = s.querySelector('button.on');
+    if (!b) { p.style.width = '0'; return; }
+    const old = !entering && SEG.get(segKey(s, i));
+    if (old && (old[0] !== b.offsetLeft || old[1] !== b.offsetWidth)) {
+      p.style.left = `${old[0]}px`; p.style.width = `${old[1]}px`;
+      void p.offsetWidth; p.classList.add('go');
+    }
+    p.style.left = `${b.offsetLeft}px`; p.style.width = `${b.offsetWidth}px`;
+  });
+  const rolls = [];
+  root.querySelectorAll('.odo[data-odo]').forEach((el) => {
+    const v = el.dataset.odo, k = `${S.page}:${el.dataset.k}`;
+    const was = entering ? null : ODO.get(k);
+    ODO.set(k, v);
+    const from = was != null && was.length === v.length && /\d/.test(v) ? was : v.replace(/\d/g, '0');
+    el.innerHTML = odoH(was === v ? v : from);
+    if (was !== v) rolls.push([el, v]);
+  });
+  if (rolls.length) { void root.offsetWidth; rolls.forEach(([el, v]) => odoRoll(el, v)); }
+};
+
+/// Repaint one part of a page in place, keeping its motion state.
+const paintPart = (el, html) => { if (!el) return; segSnap(el); el.innerHTML = html; decorate(el); };
+
+/// Colours for the canvases, resolved through a probe so color-mix() and
+/// oklch() come back as something a 2D context can paint with.
+const COL = {};
+const readCols = () => {
+  const p = document.createElement('i');
+  document.body.append(p);
+  for (const k of ['acc', 'g1', 'g3', 'fg', 'line', 's3', 'warn', 'info']) { p.style.color = `var(--${k})`; COL[k] = getComputedStyle(p).color; }
+  p.remove();
+  COL.sp = [COL.g1, COL.acc, COL.g3, COL.fg];
+};
+
+/// Sparks: one canvas over everything, awake only while something flies.
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const FX = { cv: null, x: null, ps: [], on: false, last: 0 };
+FX.size = () => {
+  const d = Math.min(2, devicePixelRatio || 1);
+  FX.cv.width = innerWidth * d; FX.cv.height = innerHeight * d; FX.x.setTransform(d, 0, 0, d, 0, 0);
+};
+FX.add = (p) => {
+  if (RM || document.hidden) return;
+  p.age = p.age || 0; FX.ps.push(p);
+  if (!FX.on) { FX.on = true; FX.last = performance.now(); requestAnimationFrame(FX.tick); }
+};
+FX.tick = (now) => {
+  const dt = Math.min(0.05, (now - FX.last) / 1000), x = FX.x;
+  FX.last = now;
+  x.clearRect(0, 0, innerWidth, innerHeight);
+  FX.ps = FX.ps.filter((p) => {
+    p.age += dt;
+    if (p.age < 0) return true;
+    if (p.age >= p.life) return false;
+    const k = p.age / p.life;
+    x.save();
+    if (p.t === 'fly') {
+      const e = 1 - (1 - k) ** 3, u = 1 - e;
+      const px = u * u * p.x + 2 * u * e * p.cx + e * e * p.x1, py = u * u * p.y + 2 * u * e * p.cy + e * e * p.y1;
+      x.globalAlpha = k < 0.85 ? 1 : (1 - k) / 0.15;
+      x.fillStyle = p.c; x.shadowColor = p.c; x.shadowBlur = 10;
+      x.beginPath(); x.arc(px, py, p.s * (1 - e * 0.5), 0, 7); x.fill();
+    } else {
+      if (p.drag) { p.vx *= p.drag ** (dt * 60); p.vy *= p.drag ** (dt * 60); }
+      p.vy += (p.g || 0) * dt; p.x += (p.vx || 0) * dt; p.y += (p.vy || 0) * dt;
+      x.globalAlpha = 1 - k;
+      if (p.t === 'dot') { x.fillStyle = p.c; x.shadowColor = p.c; x.shadowBlur = 8; x.beginPath(); x.arc(p.x, p.y, p.s * (1 - k * 0.6), 0, 7); x.fill(); }
+      else { x.strokeStyle = p.c; x.lineWidth = 3 * (1 - k) + 0.5; x.shadowColor = p.c; x.shadowBlur = 14; x.beginPath(); x.arc(p.x, p.y, p.s + (1 - (1 - k) ** 3) * p.grow, 0, 7); x.stroke(); }
+    }
+    x.restore();
+    return true;
+  });
+  if (FX.ps.length) requestAnimationFrame(FX.tick);
+  else { FX.on = false; x.clearRect(0, 0, innerWidth, innerHeight); }
+};
+const sparks = (x, y, n, P = 1) => {
+  for (let i = 0; i < n; i++) {
+    const a = rnd(0, Math.PI * 2), v = rnd(70, 320) * Math.sqrt(P);
+    FX.add({ t: 'dot', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60, g: 700, s: rnd(1.3, 2.7), c: COL.sp[i % COL.sp.length], life: rnd(0.35, 0.8), drag: 0.955 });
+  }
+};
+const ring = (x, y, s, grow, c = COL.acc, life = 0.6) => FX.add({ t: 'ring', x, y, s, grow, c, life });
+/// Sparks out of the middle of an element.
+const burstAt = (el, n = 22, P = 1) => {
+  const r = el.getBoundingClientRect();
+  sparks(r.left + r.width / 2, r.top + r.height / 2, n, P);
+  ring(r.left + r.width / 2, r.top + r.height / 2, Math.min(r.width, r.height) / 3, 40);
+};
+
+// ── the stage: the scope around the mic, and the words flying out ────────
+//
+// There is no live mic level from Rust, so the scope never pretends to be
+// one: it is a picture of the STATE. Idle: a still ring, zero frames.
+// Recording: a wave runs around it. Transcribing: a sweep. On the way from
+// recording to transcribing, the ring burns into particles that fly to the
+// window on the right.
+
+const SCOPE = { raf: 0, t0: 0, mode: 'idle', burn: 0 };
+const scopeGeo = () => {
+  const cv = $('#scope'), st = $('#stage'), mic = $('#mic');
+  if (!cv || !st || !mic) return null;
+  const r = st.getBoundingClientRect(), m = mic.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1);
+  if (cv.width !== Math.round(r.width * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const x = cv.getContext('2d');
+  x.setTransform(d, 0, 0, d, 0, 0);
+  return { x, w: r.width, h: r.height, cx: m.left - r.left + m.width / 2, cy: m.top - r.top + m.height / 2, r };
+};
+const scopeDraw = (now = performance.now()) => {
+  const g = scopeGeo();
+  if (!g) return false;
+  const { x, w, h, cx, cy } = g, t = (now - SCOPE.t0) / 1000, mode = SCOPE.mode, N = 72;
+  x.clearRect(0, 0, w, h);
+  const burn = SCOPE.burn ? Math.min(1, (now - SCOPE.burn) / 420) : 0;
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2 - Math.PI / 2;
+    let len;
+    if (mode === 'recording') len = 10 + 26 * (0.5 + 0.5 * Math.sin(a * 3 - t * 5)) * (0.6 + 0.4 * Math.sin(a * 7 + t * 3.1));
+    else if (mode === 'transcribing') { const d = ((a - t * 4) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2); len = 3 + 16 * Math.max(0, 1 - d / 1.2); }
+    else len = 3 + 1.5 * Math.sin(a * 6);
+    len *= 1 - burn;
+    if (len < 0.5) continue;
+    const r0 = 82, c = Math.cos(a), s = Math.sin(a);
+    x.strokeStyle = mode === 'transcribing' ? COL.warn : (i % 9 === 0 ? COL.g1 : COL.acc);
+    x.globalAlpha = mode === 'idle' ? 0.35 : 0.85;
+    x.lineWidth = 2.4; x.lineCap = 'round';
+    x.beginPath(); x.moveTo(cx + c * r0, cy + s * r0); x.lineTo(cx + c * (r0 + len), cy + s * (r0 + len)); x.stroke();
+  }
+  x.globalAlpha = 1;
+  return mode !== 'idle' || burn < 1;
+};
+const scopeLoop = () => {
+  cancelAnimationFrame(SCOPE.raf);
+  const frame = (now) => { if (!document.hidden && S.page === 'general' && scopeDraw(now)) SCOPE.raf = requestAnimationFrame(frame); };
+  SCOPE.raf = requestAnimationFrame(frame);
+};
+/// The words leave: particles from the ring's tips curve into the window.
+const scopeFly = () => {
+  const g = scopeGeo(), tgt = $('#tgt');
+  if (!g || !tgt) return;
+  const tr = tgt.getBoundingClientRect();
+  for (let i = 0; i < 46; i++) {
+    const a = rnd(0, Math.PI * 2), r0 = rnd(84, 108);
+    const x0 = g.r.left + g.cx + Math.cos(a) * r0, y0 = g.r.top + g.cy + Math.sin(a) * r0;
+    const x1 = rnd(tr.left + 16, tr.right - 16), y1 = rnd(tr.top + tr.height * 0.4, tr.bottom - 30);
+    FX.add({ t: 'fly', x: x0, y: y0, x1, y1, cx: (x0 + x1) / 2 + rnd(-40, 40), cy: Math.min(y0, y1) - rnd(30, 110),
+      s: rnd(1.6, 3), c: COL.sp[i % COL.sp.length], life: rnd(0.55, 0.9), age: -rnd(0, 0.25) });
+  }
+};
+
+/// Status changed: move the stage in place. Never a rebuild, so the canvas,
+/// the ring and the odometer keep running.
+const stageSync = (prev) => {
+  const mode = S.snap.status.mode;
+  $('#app').dataset.st = mode;
+  const st = $('#state');
+  if (!st) return;
+  if (st.textContent !== (MODE_TEXT[mode] || mode)) {
+    st.textContent = MODE_TEXT[mode] || mode;
+    st.classList.remove('swap'); void st.offsetWidth; st.classList.add('swap');
+  }
+  $('#statej').textContent = MODE_JP[mode]?.[1] || '';
+  $('#sth').innerHTML = stageHint();
+  SCOPE.mode = mode;
+  if (prev === 'recording' && mode !== 'recording') { SCOPE.burn = performance.now(); scopeFly(); }
+  if (mode === 'recording') SCOPE.burn = 0;
+  $('#tgt')?.classList.toggle('hit', mode === 'injecting');
+  scopeLoop();
+};
+// The state word drops its glitch class when the glitch is over.
+document.addEventListener('animationend', (e) => { if (e.target.id === 'state') e.target.classList.remove('swap'); });
 
 const renderChrome = () => {
   if (!S.snap) return;
@@ -1238,25 +1539,30 @@ const renderChrome = () => {
   const p50 = s.perf?.entries.length ? f1(s.perf.summary.p50_total_ms) : null;
   const dotCls = mode === 'idle' ? 'ok' : mode === 'recording' ? 'rec' : 'warn';
 
-  // Titlebar: where you are, what it's doing, how fast it's been doing it.
+  // Crown: where you are, what it's doing, how fast it's been doing it.
   document.body.classList.toggle('recording', mode === 'recording');
-  $('#tb-crumb').textContent = `/ ${PAGES[S.page].name}`;
+  $('#app').dataset.st = mode;
+  const crumb = `${S.page}`;
+  if ($('#tb-crumb').dataset.page !== crumb) {
+    $('#tb-crumb').dataset.page = crumb;
+    $('#tb-crumb').innerHTML = `/ <span>${esc(PAGES[S.page].name.toUpperCase())}</span> <b>${PAGES[S.page].jp}</b>`;
+  }
   if (!document.getElementById('theme-panel')) paint(c.theme);
-  $('#tb-theme').innerHTML = `${swatch(theme(c.theme), 'big')}<svg viewBox="0 0 12 12" class="caret"><path d="M3 4.5l3 3 3-3"/></svg>`;
+  $('#tb-theme').innerHTML = `${swatch(theme(c.theme), 'big')}<span class="tb-tn">${esc(theme(c.theme).name)}</span><svg viewBox="0 0 12 12" class="caret"><path d="M3 4.5l3 3 3-3"/></svg>`;
   $('#tb-status').innerHTML = `
-    ${when(p50, () => `<span>p50 <b>${p50}</b> ms</span>`)}
-    <span>asr <b>${s.model.state === 'ready' ? esc((DEV[s.model.device] || s.model.device).toLowerCase()) : esc(s.model.state)}</b></span>
-    <span class="tb-mode ${mode}"><span class="dot ${dotCls}"></span>${esc(MODE_TEXT[mode] || mode)}</span>`;
+    <span class="meter-t">${when(p50, () => `p50 <b>${p50} ms</b>&nbsp;&nbsp;`)}asr <b>${s.model.state === 'ready' ? esc((DEV[s.model.device] || s.model.device).toLowerCase()) : esc(s.model.state)}</b></span>
+    <span class="tb-mode ${mode}"><i></i>${esc(MODE_TEXT[mode] || mode)}<b>${MODE_JP[mode]?.[0] || ''}</b></span>`;
+  void dotCls;
 
   $('#nav-foot').innerHTML = `
     <span class="label">push-to-talk · ${esc(c.hotkey_mode)}</span>
     ${keycaps(c.hotkey, 'small')}
     <span class="label" style="margin-top:4px">output</span>
-    <span class="mono sec" style="font-size:12px">${esc(c.inject_mode.replace('_', '-'))}</span>`;
+    <span class="v">${esc(c.inject_mode.replace('_', '-'))}</span>`;
 
   $('#bar').innerHTML = `
     <span class="item"><span class="dot ${ms.cls}"></span><b>${esc(activeModelName())}</b>${esc(ms.text)}</span>
-    ${when(dl, () => `<span class="item dl-mini">${I.dl.replace('<svg', '<svg width="12" height="12"')}${Math.floor(dl.done / Math.max(dl.total, 1) * 100)}%</span>`)}
+    ${when(dl, () => `<span class="item dl-mini">${I.dl.replace('<svg', '<svg width="12" height="12"')}<span class="ldb"><i style="width:${Math.floor(dl.done / Math.max(dl.total, 1) * 100)}%"></i></span>${Math.floor(dl.done / Math.max(dl.total, 1) * 100)}%</span>`)}
     <span class="spacer"></span>
     ${when(c.fbdirector != null, `<span class="item">fb:${s.status.bus ? 'ok' : '--'}</span>`)}
     ${when(s.interception, '<span class="item">hid:on</span>')}
@@ -1272,9 +1578,12 @@ const render = () => {
   const entering = S.page !== render.last;
   render.last = S.page;
   renderNav();
+  segSnap($('#page'));
   $('#page').innerHTML = `<div class="page ${entering ? 'enter' : ''}">${PAGES[S.page].view()}</div>`;
+  decorate($('#page'), entering);
   $('#page').scrollTop = top;
   renderChrome();
+  if (S.page === 'general') { SCOPE.mode = S.snap.status.mode; scopeDraw(); if (SCOPE.mode !== 'idle') scopeLoop(); }
   if (keep) {
     const el = document.getElementById(keep.id);
     if (el) { el.focus(); try { el.setSelectionRange(keep.s, keep.e); } catch (_) { /* number inputs say no */ } }
@@ -1303,9 +1612,9 @@ const ON = {
   state: (d) => { S.snap = { ...d, mics: undefined }; render(); },
   mics:  (d) => { S.mics = d; render(); toast('info', `${d.length} input device${d.length === 1 ? '' : 's'} found`); },
   status: (d) => {
+    const prev = S.snap.status?.mode;
     S.snap.status = d;
-    const hero = $('#hero');
-    if (hero) hero.outerHTML = heroHtml();
+    stageSync(prev);
     renderChrome();
     // Benchmark: start/stop the reading clock with the hotkey.
     const b = S.bench;
@@ -1335,12 +1644,15 @@ const ON = {
   learned: (d) => {
     S.learning = false;
     S.learnErr = d.error ? `${d.binding}: ${d.error}` : null;
-    if (d.binding && !d.error) ipc('set', { key: 'hotkey', value: d.binding });
+    if (d.binding && !d.error) { ipc('set', { key: 'hotkey', value: d.binding }); S.slam = true; }
     render();
+    if (S.slam === false && d.binding && !d.error) { const k = $('.keys.big'); if (k) setTimeout(() => burstAt(k, 26), 120); }
   },
   history_add: (e) => {
     S.snap.history = [e, ...S.snap.history].slice(0, cfg().history_max);
+    S.freshHist = e.id;
     if (S.page === 'history') render();
+    else if (S.page === 'general') { const b = $('#tgt-body'); if (b) b.innerHTML = tgtBody(true); }
   },
   toast: (d) => toast(d.kind, d.msg),
 
@@ -1380,8 +1692,10 @@ const ON = {
     const r = S.bench.race; if (!r) return;
     r.running = false;
     stopAudio();
-    if (!d.cancelled && Object.values(r.rows).some((x) => x.score)) SFX.win();
+    const won = !d.cancelled && Object.values(r.rows).some((x) => x.score);
+    if (won) SFX.win();
     refreshBench();
+    if (won) { const best = document.querySelector('#board .b-row.best'); if (best) burstAt(best, 30, 1.2); }
   },
   // ── files ──
   files: (d) => { if (!S.snap) return; S.snap.files = d; refreshFiles(); },
@@ -1402,6 +1716,13 @@ const ON = {
     S.snap.perf = d;
     // Don't yank the table out from under someone typing in perf_max.
     if (S.page === 'perf' && !document.activeElement?.matches('input')) render();
+    // Core: the new run lands in the window, the odometer rolls to it.
+    if (S.page === 'general') {
+      const b = $('#tgt-body'); if (b) b.innerHTML = tgtBody(true);
+      const lat = $('#lat'), v = d.entries[0]?.total_ms;
+      if (lat && v != null) { lat.dataset.odo = String(Math.round(v)); decorate($('#stage')); }
+    }
+    renderChrome();
   },
 };
 
@@ -1495,7 +1816,10 @@ const ACT = {
   // Both go to the tray. Real quitting lives in the tray menu, on purpose.
   win_min: () => ipc('win_min'),
   win_close: () => ipc('win_close'),
-  set: (el) => ipc('set', { key: el.dataset.k, value: el.dataset.v }),
+  set: (el) => {
+    if (el.classList.contains('tile') && !el.classList.contains('on')) burstAt(el, 18, 0.8);
+    ipc('set', { key: el.dataset.k, value: el.dataset.v });
+  },
   // Same, but data-v is JSON: booleans and null survive the trip.
   fset: (el) => ipc('set', { key: el.dataset.k, value: JSON.parse(el.dataset.v) }),
   // ── files ──
@@ -1532,7 +1856,7 @@ const ACT = {
   mics: () => ipc('mics'),
   model_download: (el) => ipc('model_download', { id: el.dataset.id }),
   model_cancel: () => ipc('model_cancel'),
-  model_use: (el) => ipc('model_use', { id: el.dataset.id }),
+  model_use: (el) => { if (el.classList.contains('btn')) burstAt(el, 18, 0.8); ipc('model_use', { id: el.dataset.id }); },
   theme_menu: () => {
     if (document.getElementById('theme-panel')) { themeClose(); return; }
     const p = document.createElement('div');
@@ -1542,6 +1866,7 @@ const ACT = {
     p.style.top = `${r.bottom + 6}px`;
     p.style.right = `${Math.max(6, innerWidth - r.right)}px`;
     document.body.append(p);
+    $('#tb-theme').classList.add('open');
     p.querySelector('.tp-tile.on')?.scrollIntoView({ block: 'center' });
   },
   theme_pick: (el) => {
@@ -1551,6 +1876,8 @@ const ACT = {
     S.snap.config.theme = id; // so the close below doesn't snap back before Rust confirms
     themeClose();
     ipc('set', { key: 'theme', value: id });
+    const r = $('#tb-theme').getBoundingClientRect();
+    sparks(r.left + r.width / 2, r.bottom, 22);
   },
   speed_metric: (el) => { S.speed = el.dataset.id; pref.set('dv.speed', S.speed); render(); },
   autostart: (el) => ipc('autostart', { on: el.checked }),
@@ -1588,25 +1915,35 @@ const paint = (id) => {
   if (t && t.id !== 'default') Object.entries(t.vars).forEach(([k, v]) => root.style.setProperty(k, v));
   root.dataset.mode = t?.mode || 'dark';
   painted = id;
+  readCols();
+  if (S.page === 'general' && S.snap) scopeDraw();
 };
-paint(pref.get('dv.theme', 'default')); // before the first frame, not after hello
 
-const swatch = (t, cls = '') => `<span class="swatch ${cls}">${tri(t).map((c) => `<i style="background:${c}"></i>`).join('')}</span>`;
+/// The terminal's swatch: the theme's ground, its accent as the frame and the
+/// prompt, its text colour as the cursor.
+const swatch = (t, cls = '') => {
+  const [acc, , txt] = tri(t), bg = t?.vars['--io-surface-base'] || 'transparent';
+  return `<span class="swatch ${cls}" style="background:${bg};border-color:${acc};color:${acc}"><b>❯</b><i style="background:${txt}"></i></span>`;
+};
+const GROUP_JP = { dark: '闇', light: '光', retro: '蛍光', extreme: '極', a11y: '見易' };
 
 function themePanel() {
   const cur = cfg().theme;
+  let n = 0;
   return `<div class="tp-head"><span>theme</span><b id="tp-name">${esc(theme(cur).name)}</b><span class="spacer"></span><span class="dim" id="tp-desc">${esc(theme(cur).desc)}</span></div>
     <div class="tp-body">${THEME_GROUPS.map(([mode, label]) => {
       const ts = THEMES.filter((t) => t.mode === mode);
-      return when(ts.length, () => `<div class="tp-label">${label}</div><div class="tp-grid">${ts.map((t) =>
-        `<button class="tp-tile ${t.id === cur ? 'on' : ''}" data-act="theme_pick" data-id="${t.id}" title="${esc(t.desc)}">${swatch(t)}<span>${esc(t.name)}</span></button>`).join('')}</div>`);
-    }).join('')}</div>`;
+      return when(ts.length, () => `<div class="tp-label">${GROUP_JP[mode] || ''}<span>${label}</span></div><div class="tp-grid">${ts.map((t) =>
+        `<button class="tp-tile ${t.id === cur ? 'on' : ''}" data-act="theme_pick" data-id="${t.id}" title="${esc(t.desc)}" style="--d:${n++}">${swatch(t)}<span>${esc(t.name)}</span></button>`).join('')}</div>`);
+    }).join('')}</div>
+    <div class="tp-foot">hover to try one on · click keeps it · <kbd>Esc</kbd> puts yours back</div>`;
 }
 
 const themeClose = () => {
   const p = document.getElementById('theme-panel');
   if (!p) return;
   p.remove();
+  $('#tb-theme').classList.remove('open');
   paint(cfg().theme); // a preview never outlives the panel
 };
 
@@ -1696,6 +2033,7 @@ const valueOf = (el) => {
 
 document.addEventListener('change', (e) => {
   if (e.target.matches('[data-bmodels]')) { S.bench.models = e.target.value; pref.set('dv.bmodels', e.target.value); return; }
+  if (e.target.matches('[data-model-use]')) { if (e.target.value) ipc('model_use', { id: e.target.value }); return; }
   const el = e.target.closest('[data-key]');
   if (el) ipc('set', { key: el.dataset.key, value: valueOf(el) });
 });
@@ -1717,6 +2055,13 @@ document.addEventListener('keydown', (e) => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.id === 'f-drop') { e.preventDefault(); ACT.files_browse(); }
   if (e.key === 'Enter' && e.target.matches('input[data-key]')) e.target.blur();
 });
+
+// The spark canvas, and the first theme paint before the first frame (not
+// after hello: localStorage remembers what Rust will say).
+FX.cv = $('#fx'); FX.x = FX.cv.getContext('2d'); FX.size();
+addEventListener('resize', FX.size);
+paint(pref.get('dv.theme', 'default'));
+document.fonts?.ready.then(() => { if (S.snap) { segSnap($('#page')); decorate($('#page')); renderNav(); } });
 
 // Refresh relative timestamps without spamming Rust.
 setInterval(() => { if (S.page === 'history' && !document.activeElement?.matches('input')) render(); }, 30000);
