@@ -1921,7 +1921,8 @@ const ACT = {
 // ── themes ───────────────────────────────────────────────────────────────
 //
 // A theme is a bag of --io-* variables (themes.js) poured over :root as
-// inline styles; "default" pours nothing and theme.css shows through. Hover a
+// inline styles, "default" (impulse-doom) too: it carries gradient ends
+// theme.css can't hold without leaking them into the rest. Hover a
 // tile = preview on the whole app, live. Leave = back to what you had. Click
 // = keep it (config.toml, plus localStorage so the next launch paints the
 // right colours before Rust even says hello).
@@ -1935,7 +1936,7 @@ const paint = (id) => {
   if (painted === id) return;
   const t = theme(id), root = document.documentElement;
   [...root.style].filter((p) => p.startsWith('--io-')).forEach((p) => root.style.removeProperty(p));
-  if (t && t.id !== 'default') Object.entries(t.vars).forEach(([k, v]) => root.style.setProperty(k, v));
+  if (t) Object.entries(t.vars).forEach(([k, v]) => root.style.setProperty(k, v));
   root.dataset.mode = t?.mode || 'dark';
   painted = id;
   readCols();

@@ -54,11 +54,12 @@
   --warn: var(--io-warning);
   --bad:  var(--io-error);
   --info: var(--io-info);
-  /* the gradient words: bright → accent → a sister hue. Themes carry no third
-     colour, so it is turned off the accent's own hue below where we can. */
-  --g1:   var(--io-accent-bright);
+  /* the gradient words: light → accent → a sister hue. A theme may carry its
+     own ends (--io-grad-1/3, impulse-doom does); the PulseForum forty don't,
+     so theirs are bright accent and the accent turned off its own hue. */
+  --g1:   var(--io-grad-1, var(--io-accent-bright));
   --g2:   var(--io-accent);
-  --g3:   color-mix(in oklab, var(--io-accent) 55%, var(--io-info));
+  --g3:   var(--io-grad-3, color-mix(in oklab, var(--io-accent) 55%, var(--io-info)));
 
   --km:   "Kode Mono", "Cascadia Mono", Consolas, monospace;
   --jb:   "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
@@ -77,7 +78,7 @@
   color-scheme: dark;
 }
 @supports (color: oklch(from red l c h)) {
-  :root { --g3: oklch(from var(--io-accent) calc(l + .02) c calc(h - 68)); }
+  :root { --g3: var(--io-grad-3, oklch(from var(--io-accent) calc(l + .02) c calc(h - 68))); }
 }
 :root[data-mode="light"] { color-scheme: light; }
 

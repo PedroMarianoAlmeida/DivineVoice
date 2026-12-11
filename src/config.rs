@@ -119,7 +119,7 @@ pub struct Config {
     /// needs it (auto = English there).
     pub language: String,
 
-    /// UI skin, an id from ui/themes.js ("default" = corpo-doom). Cosmetic;
+    /// UI skin, an id from ui/themes.js ("default" = impulse-doom). Cosmetic;
     /// lives here so it survives the WebView's storage being wiped.
     pub theme: String,
 

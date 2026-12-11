@@ -281,7 +281,7 @@ fn build_settings(
     let window = window.with_has_shadow(true);
     let window = window
         .with_theme(Some(Theme::Dark))
-        .with_background_color((10, 10, 10, 255))
+        .with_background_color((28, 26, 27, 255)) // impulse-doom's chocolate: no black flash
         .with_window_icon(Icon::from_rgba(tray::rgba(Mode::Idle), 32, 32).ok())
         .build(target)?;
 
@@ -310,7 +310,7 @@ fn build_settings(
         .with_initialization_script(JS_ERROR_TRAP)
         .with_on_page_load_handler(|ev, url| debug!("page {} {url}",
             if matches!(ev, wry::PageLoadEvent::Started) { "loading" } else { "loaded" }))
-        .with_background_color((10, 10, 10, 255))
+        .with_background_color((28, 26, 27, 255)) // impulse-doom's chocolate: no black flash
         .with_devtools(cfg!(debug_assertions))
         .with_url("dv://localhost/");
 

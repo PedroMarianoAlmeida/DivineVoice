@@ -16,6 +16,10 @@
   number. On release the ring burns into
   particles that fly into a window showing what the last runs delivered.
   The release → text number rolls like an odometer.
+- **impulse-doom is the default theme**, DivineTerminal's own: impulse's
+  chocolate room, corpo-doom's #FF005D wire, a pink-to-violet gradient. It
+  takes the `default` id, so anyone on the stock theme gets it; the old
+  default is still in the picker as **corpo-doom**. 41 themes now.
 - **The chosen thing gets the comet rim:** the output mode, the active model,
   the race winner. Output modes carry a tiny live demo of how each one types.
 - **Engine card** gets a model picker (installed models) and a load line.

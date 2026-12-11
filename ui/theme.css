@@ -1,5 +1,8 @@
 /* ====================================================================
-   DEFAULT.CSS - corpo-doom (Dark)
+   THEME.CSS - impulse-doom (Dark), the default
+   impulse's chocolate room, corpo-doom's #FF005D wire. Same colours as
+   DivineTerminal's themes/impulse-doom.toml, poured into --io-*.
+   The first frame, before app.js pours the picked theme over :root.
    ==================================================================== */
 
 :root {
@@ -10,39 +13,42 @@
     --io-accent-glow: rgba(255,0,93,0.21);
     --io-accent-subtle: rgba(255,0,93,0.08);
 
-    /* Semantic states */
-    --io-success: #66ff33;
-    --io-warning: #ffe066;
-    --io-error: #ff4d4d;
-    --io-info: #66c2ff;
+    /* The gradient's ends (#FE9DAF, #B070FF) ride in themes.js only: set
+       here, they'd leak into every other theme. app.js pours them. */
 
-    --io-success-dim: #52cc29;
-    --io-warning-dim: #ccb352;
-    --io-error-dim: #cc3d3d;
-    --io-info-dim: #529bcc;
+    /* Semantic states: impulse's mint, champagne, red in doom's family, periwinkle */
+    --io-success: #59E1A2;
+    --io-warning: #E8CE90;
+    --io-error: #FD617C;
+    --io-info: #A3B2E5;
 
-    --io-success-subtle: rgba(102,255,51,0.08);
-    --io-warning-subtle: rgba(255,224,102,0.08);
-    --io-error-subtle: rgba(255,77,77,0.08);
-    --io-info-subtle: rgba(102,194,255,0.08);
+    --io-success-dim: #47B482;
+    --io-warning-dim: #BAA573;
+    --io-error-dim: #CA4E63;
+    --io-info-dim: #828EB7;
 
-    /* Surfaces */
-    --io-surface-base: #0A0A0A;
-    --io-surface-raised: #121212;
-    --io-surface-sunken: #050505;
-    --io-surface-overlay: #1A1A1A;
-    --io-surface-hover: #212121;
+    --io-success-subtle: rgba(89,225,162,0.08);
+    --io-warning-subtle: rgba(232,206,144,0.08);
+    --io-error-subtle: rgba(253,97,124,0.08);
+    --io-info-subtle: rgba(163,178,229,0.08);
 
-    /* Text */
-    --io-text-primary: #FFFFFF;
-    --io-text-secondary: #B8B8B8;
-    --io-text-tertiary: #666666;
-    --io-text-disabled: #444444;
+    /* Surfaces: chocolate, lifted toward the warm foreground */
+    --io-surface-base: #1C1A1B;
+    --io-surface-raised: #262324;
+    --io-surface-sunken: #171516;
+    --io-surface-overlay: #312D2D;
+    --io-surface-hover: #3D3838;
+
+    /* Text: warm, hue 20 under the red */
+    --io-text-primary: #EDD4D3;
+    --io-text-secondary: #B9A6A5;
+    --io-text-tertiary: #908289;
+    --io-text-disabled: #5A5056;
     --io-on-accent: #FFFFFF;
 
     /* Borders */
-    --io-border: #1D1D1D;
-    --io-border-subtle: #161616;
-    --io-border-fade-base: 29,29,29;
+    --io-border: #2A2627;
+    --io-border-subtle: #232021;
+    --io-border-fade-base: 42,38,39;
     --io-border-accent-fade-base: 255,0,93;
 }
