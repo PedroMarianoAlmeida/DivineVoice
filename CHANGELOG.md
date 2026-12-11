@@ -26,8 +26,14 @@
 - **Speed bars race:** each grows for as long as its number says. **Perf**
   gets the median split of a run (resample, queue, asr, deliver) as one bar,
   from the times Rust already measures. **Benchmark's** grade is an ink hanko.
-- **Window is 1200×780** (was 1100×720), still fixed, still no maximise. Tall
-  pages scroll inside; the crown, rail and bar stay put.
+- **Nothing scrolls the page.** Window is 1200×780 (was 1100×720), still
+  fixed, still no maximise, and every page fits it. Only lists that can grow
+  without end (models, runs, history, the race board, files) scroll, inside
+  their own box, and keep their place when the page repaints.
+- **New Output tab** (0x01): the four ways the words land, with bigger live
+  demos, and the typing knobs they use (also still on Advanced). Core keeps
+  the stage, the shortcut and the engine; the mode chip on the stage links
+  here.
 
 ## 0.5.0 · 2026-11-04
 

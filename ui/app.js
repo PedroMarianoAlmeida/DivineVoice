@@ -87,6 +87,8 @@ const I = {
   dl:       svg('<path d="M12 3v13M6 10l6 6 6-6M4 21h16"/>'),
   folder:   svg('<path d="M3 6h7l2 2h9v12H3z"/>'),
   refresh:  svg('<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>'),
+  // a keyboard with a caret over it: where the words go
+  output:   svg('<rect x="2" y="11" width="20" height="10"/><path d="M6 15h1M10 15h1M14 15h1M18 15h0M8 18h8M12 3v5M9.5 5.5 12 8l2.5-2.5"/>'),
   // a page with a waveform on it: audio in, text out
   files:    svg('<path d="M6 2h9l5 5v15H6z"/><path d="M15 2v5h5M9.5 13v3M12 10.5v8M14.5 12v5"/>'),
   play:     svg('<path d="M7 4l13 8-13 8z"/>'),
@@ -112,6 +114,7 @@ const cfg = () => S.snap.config;
 /// `line` is HTML we wrote, never user data: the <i> becomes the gradient word.
 const PAGES = {
   general:  { name: 'Core',      jp: '核',   icon: I.core,     line: 'Hold it. <i>Say it.</i> Let go.',            view: () => viewGeneral() },
+  output:   { name: 'Output',    jp: '出力', icon: I.output,   line: 'How the words <i>land.</i>',                  view: () => viewOutput() },
   files:    { name: 'Files',     jp: '書類', icon: I.files,    line: 'Voice notes you <i>won\'t play.</i>',         view: () => viewFiles() },
   models:   { name: 'Models',    jp: '模型', icon: I.models,   line: 'Every brain, <i>all local.</i>',               view: () => viewModels() },
   audio:    { name: 'Audio',     jp: '音',   icon: I.audio,    line: 'What it <i>hears.</i>',                        view: () => viewAudio() },
@@ -301,7 +304,7 @@ function stageHtml() {
     <div class="mic" id="mic" aria-hidden="true"><span class="wav"></span><span class="wav"></span><span class="wav"></span><span class="ring"></span>
       <span class="core">${I.audio}</span><span class="tag">${c.hotkey_mode === 'toggle' ? 'TAP' : 'HOLD'} ${keycaps(c.hotkey, 'small')}</span></div>
     <div class="tgt" id="tgt">
-      <div class="tbar"><i></i><i></i><i></i><span class="tn">your cursor · last delivered</span><span class="chip">${esc(c.inject_mode.replace('_', ' ').toUpperCase())}</span></div>
+      <div class="tbar"><i></i><i></i><i></i><span class="tn">your cursor · last delivered</span><a class="chip link" data-act="page" data-page="output" title="change how it types">${esc(c.inject_mode.replace('_', ' ').toUpperCase())}</a></div>
       <div class="tbody" id="tgt-body">${tgtBody()}</div>
       <div class="tfoot">${c.history ? 'history on: the newest words stay here' : 'numbers only · turn on History to see the words'}</div>
     </div>
@@ -317,11 +320,8 @@ const DEMO = {
 };
 const OUT_JP = { paste: '貼付', unicode: '文字', paste_plain: '素貼', type: '打鍵' };
 
-function viewGeneral() {
+function viewOutput() {
   const c = cfg();
-  const learn = S.learning
-    ? `<div class="learning"><span class="rec"></span>Press your new shortcut now… <span class="spacer"></span><kbd>Esc</kbd>&nbsp;cancels</div>`
-    : when(S.learnErr, () => `<div class="learning err">${esc(S.learnErr)}</div>`);
   const tiles = OUTPUT.map((o) => {
     const hidOff = o.hid && !S.snap.interception;
     return `<button class="tile rim ${c.inject_mode === o.id ? 'on' : ''}" data-act="set" data-k="inject_mode" data-v="${o.id}">
@@ -332,6 +332,23 @@ function viewGeneral() {
       <span class="t-tags">${o.tags.map((t) => `<span class="chip">${t}</span>`).join('')}</span>
     </button>`;
   }).join('');
+  return `${head('Output', 'Pick how the text gets from us to your cursor. Each card shows it happening.')}
+    <div class="tiles big">${tiles}</div>
+    <section class="card" style="margin-top:14px">
+      ${h2('Typing', '打鍵')}
+      <p class="desc">Unicode/Type speed and the Paste clipboard dance. Same knobs as Advanced.</p>
+      <div class="grid2">
+        ${num('type_delay_ms', c.type_delay_ms, 'ms/char', '0 = flat out · 5 = KVM-safe', 0, 100)}
+        ${num('paste_settle_ms', c.paste_settle_ms, 'ms', 'before clipboard restore', 0, 2000)}
+      </div>
+    </section>`;
+}
+
+function viewGeneral() {
+  const c = cfg();
+  const learn = S.learning
+    ? `<div class="learning"><span class="rec"></span>Press your new shortcut now… <span class="spacer"></span><kbd>Esc</kbd>&nbsp;cancels</div>`
+    : when(S.learnErr, () => `<div class="learning err">${esc(S.learnErr)}</div>`);
   const keys = keycaps(c.hotkey, 'big').replace('class="keys big', `class="keys big${S.learning ? ' rec' : ''}${S.slam ? ' slam' : ''}`);
   S.slam = false;
 
@@ -353,12 +370,7 @@ function viewGeneral() {
         ${learn}
       </section>
       ${engineCard()}
-    </div>
-    <section class="card">
-      ${h2('Output', '出力')}
-      <p class="desc" style="margin:0">How the text gets from us to your cursor.</p>
-      <div class="tiles">${tiles}</div>
-    </section>`;
+    </div>`;
 }
 
 /// Core ▸ Engine: where it runs, which model, what language it listens for.
@@ -450,6 +462,7 @@ function viewModels() {
   return `${head('Models', 'All local, CPU or GPU. Nothing you say leaves this machine.')}
     <div class="status-line"><span class="dot ${ms.cls}"></span>${esc(activeModelName())} — ${esc(ms.text)}</div>
     ${when(s.model.error, () => `<div class="err-line" style="padding:8px 0 0">${esc(s.model.error)}</div>`)}
+    <div class="fill">
     ${when(custom, () => `<div class="section-label">active · custom folder</div>
       <div class="model rim active on"><div class="model-top">
         <div class="model-id"><div class="model-name">${esc(activeModelName())}<span class="chip">hand-picked</span></div>
@@ -459,6 +472,7 @@ function viewModels() {
       </div></div>`)}
     ${when(installed.length, () => `<div class="section-label">downloaded</div>${installed.map(modelCard).join('')}`)}
     ${when(available.length, () => `<div class="section-label">available to download</div>${available.map(modelCard).join('')}`)}
+    </div>
     <div class="section-label">bring your own · any Parakeet, Nemotron or Cohere ONNX folder</div>
     <div class="row"><input type="text" id="custom-dir" placeholder="C:\\path\\to\\model  (ONNX export: encoder + decoder + vocab/tokenizer)" value="${esc(custom ? cfg().model_dir : '')}" style="flex:1">
       <button class="btn" data-act="model_dir">Use folder</button>
@@ -496,7 +510,7 @@ function viewHistory() {
   const c = cfg();
   const items = S.snap.history;
   const list = items.length
-    ? `<div class="hist">${items.map((e) => `<div class="h-item ${S.freshHist === e.id ? 'new' : ''}">
+    ? `<div class="hist fill">${items.map((e) => `<div class="h-item ${S.freshHist === e.id ? 'new' : ''}">
         <div class="h-when">${clock(e.id)}<br>${day(e.id)} · ${ago(e.id)}</div>
         <div><div class="h-text">${esc(e.text)}</div>
           <div class="h-meta">${(e.audio_ms / 1000).toFixed(1)}s audio → ${e.asr_ms} ms</div></div>
@@ -643,10 +657,10 @@ function filesDrop() {
 
 function viewFiles() {
   return `${head('Files', 'WhatsApp audio you don\'t have time to hear, a recording, a whole podcast. Drop it, read it. Nothing leaves this machine.')}
-    <div class="drop ${S.drag ? 'hot' : ''}" id="f-drop" data-act="files_browse" role="button" tabindex="0">${filesDrop()}</div>
+    <div class="drop ${S.drag ? 'hot' : ''} ${filesView().jobs.length ? 'slim' : ''}" id="f-drop" data-act="files_browse" role="button" tabindex="0">${filesDrop()}</div>
     <div class="row f-setup">${filesSetup()}</div>
-    <div id="f-list">${filesList()}</div>
-    <div id="f-out">${filesOut()}</div>`;
+    <div class="fill"><div id="f-list">${filesList()}</div>
+    <div id="f-out">${filesOut()}</div></div>`;
 }
 
 /// In-place repaint for progress pushes. The preview keeps its scroll.
@@ -687,7 +701,7 @@ const tile = (label, value, unit, sub = '', hero = false) => `
 /// colour alone. p50 is the one direct label on the plot.
 function perfChart(entries, p50) {
   const runs = [...entries].reverse();
-  const W = 840, H = 160, L = 46, R = 10, T = 14, B = 24;
+  const W = 840, H = 124, L = 46, R = 10, T = 12, B = 22;
   const pw = W - L - R, ph = H - T - B;
   const max = Math.max(...runs.map((e) => e.total_ms), 1);
   // Nice ceiling: 1/2/5 × 10^k so gridlines land on round numbers.
@@ -768,7 +782,7 @@ function viewPerf() {
       ${num('perf_max', cfg().perf_max, 'kept', '', 8, 4096)}
       <button class="btn ${S.confirm === 'perf' ? 'danger' : 'ghost'}" data-act="perf_clear">${S.confirm === 'perf' ? 'Really wipe?' : 'Clear'}</button>
     </div>
-    <div class="table-wrap"><table class="runs">
+    <div class="table-wrap fill"><table class="runs">
       <thead><tr><th>time</th><th>audio</th><th>words</th><th>total ms</th><th>asr ms</th><th>deliver ms</th><th>speed</th><th>words/s</th><th class="tl">mode</th><th class="tl"></th></tr></thead>
       <tbody>${rows}</tbody></table></div>`;
 }
@@ -1050,7 +1064,7 @@ function viewBench() {
     <div class="row bstat" id="bstat">${benchStatus()}</div>
     ${when(b.take?.error, () => `<div class="err-line" style="padding:6px 0">✕ ${esc(b.take.error)}</div>`)}
     <div id="bscores">${benchScores()}</div>
-    <div id="board">${raceBoard()}</div>`;
+    <div id="board" class="fill">${raceBoard()}</div>`;
 }
 
 // Targeted refreshers: the reveal timer and race events must not rebuild the
@@ -1213,7 +1227,7 @@ function viewSpeed() {
       ${tile('fewest errors', avgWer(acc).toFixed(1), '% wer', `${esc(acc.name)} · avg of ${acc.wer.length} clips`)}
       ${tile('gpu wins a sentence', `${gpuWins}/${SPEED.rows.length}`, 'models', gpuWins * 2 < SPEED.rows.length ? 'mostly a CPU job' : 'the GPU earns it')}
     </div>
-    <section class="card sp-card">
+    <section class="card sp-card fill-card">
       <div class="row" style="margin-bottom:4px">
         <div class="seg">${SP_METRICS.map((x) => `<button class="${x.id === m.id ? 'on' : ''}" data-act="speed_metric" data-id="${x.id}">${x.name}</button>`).join('')}</div>
         <span class="spacer"></span>
@@ -1596,9 +1610,12 @@ const render = () => {
   render.last = S.page;
   renderNav();
   segSnap($('#page'));
+  // the inner scroll boxes keep their place too (same page only)
+  const fills = entering ? [] : [...document.querySelectorAll('#page .fill, #page .sp-rows')].map((f) => f.scrollTop);
   $('#page').innerHTML = `<div class="page ${entering ? 'enter' : ''}">${PAGES[S.page].view()}</div>`;
   decorate($('#page'), entering);
   $('#page').scrollTop = top;
+  document.querySelectorAll('#page .fill, #page .sp-rows').forEach((f, i) => { if (fills[i]) f.scrollTop = fills[i]; });
   renderChrome();
   if (S.page === 'general') { SCOPE.mode = S.snap.status.mode; scopeDraw(); if (SCOPE.mode !== 'idle') scopeLoop(); }
   if (keep) {
