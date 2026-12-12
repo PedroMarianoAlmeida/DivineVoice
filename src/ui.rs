@@ -282,7 +282,7 @@ fn build_settings(
     let window = window
         .with_theme(Some(Theme::Dark))
         .with_background_color((28, 26, 27, 255)) // impulse-doom's chocolate: no black flash
-        .with_window_icon(Icon::from_rgba(tray::rgba(Mode::Idle), 32, 32).ok())
+        .with_window_icon(Icon::from_rgba(tray::big(), 256, 256).ok()) // taskbar wants big, not the 32 tile blown up
         .build(target)?;
 
     let drop_proxy = Mutex::new(proxy.clone());

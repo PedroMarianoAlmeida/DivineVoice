@@ -32,6 +32,7 @@ const AUDIO: &[&str] = &["mp3", "wav", "flac", "ogg", "m4a"];
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
+        println!("cargo:rerun-if-changed=icons/app.ico"); // new icon, new PE; bench/ alone no wake us
         res.set_icon("icons/app.ico");
         res.compile().expect("embed app icon");
     }
