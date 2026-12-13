@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 · 2026-12-12
 
 **The settings window speaks DivineTerminal now.**
 
@@ -34,6 +34,11 @@
   demos, and the typing knobs they use (also still on Advanced). Core keeps
   the stage, the shortcut and the engine; the mode chip on the stage links
   here.
+- **New icon:** a pink mic on a violet stand, drawn at every size from 16 to
+  256, so the window and the taskbar stop blowing up the 32px tile. The tray
+  keeps its status light as a dot on the mic: red while recording, amber
+  while transcribing, blue while typing.
+- **About** credits the author: Magnus Leatti (layer07).
 
 ## 0.5.0 · 2026-11-04
 

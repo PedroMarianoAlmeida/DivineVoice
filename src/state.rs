@@ -2,7 +2,7 @@
 /*
  * state.rs
  *
- * Version: @(#)state.rs 0.5.0 2026
+ * Version: @(#)state.rs 0.6.0 2026
  *
  * Description: The Shared Truth.
  *              One byte say what the pipeline doing. Every hop is compare-and-

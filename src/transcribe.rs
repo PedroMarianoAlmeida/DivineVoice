@@ -2,7 +2,7 @@
 /*
  * transcribe.rs
  *
- * Version: @(#)transcribe.rs 0.5.0 2026
+ * Version: @(#)transcribe.rs 0.6.0 2026
  *
  * Description: The Inbox For Voice Notes.
  *              No time listen to WhatsApp audio? Drop it here. One worker, own
