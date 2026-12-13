@@ -20,7 +20,7 @@ you:   [holds Ctrl+Space] "deploy it to staging and page me if it catches fire" 
 > **Cave edition:** Finger hold key. Mouth make words. Finger let go. Words appear.
 > No cloud see words. CPU already awake. GPU want fight? Race. Loser go home.
 
-<p align="center"><img src="docs/core.png" width="820" alt="Core page: status, shortcut, CPU/GPU engine switch, output modes"></p>
+<p align="center"><img src="docs/core.png" width="820" alt="Core: the status stage with the mic ring, the last runs, shortcut and engine"></p>
 
 ## Get it
 
@@ -69,9 +69,9 @@ CPU only on Linux for now. Details in [Build ▸ Linux](#linux).
   logged and left alone.
 
 <p align="center">
-  <img src="docs/benchmark.png" width="410" alt="Benchmark: graded reveal and CPU vs GPU board">
+  <img src="docs/benchmark.png" width="410" alt="Benchmark: a graded take and a 4-model race on CPU and DirectML">
   <img src="docs/speed.png" width="410" alt="Speed: every model, CPU vs DirectML">
-  <img src="docs/models.png" width="410" alt="Models with the info panel open">
+  <img src="docs/models.png" width="410" alt="Models: four installed, the active one rimmed, more to download">
   <img src="docs/themes.png" width="410" alt="Theme picker previewing phosphor-amber">
 </p>
 
