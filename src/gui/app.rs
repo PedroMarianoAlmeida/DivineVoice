@@ -51,13 +51,14 @@ pub const BAR: f32 = 92.0;
 pub const TOP: f32 = 40.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Page { Core, Models, Overlay, Output, Files, Audio, Perf, Bench, Speed, History, Advanced, About }
+pub enum Page { Core, Models, Overlay, Output, Filters, Files, Audio, Perf, Bench, Speed, History, Advanced, About }
 impl Page {
-    pub const ALL: [Page; 12] = [Page::Core, Page::Models, Page::Overlay, Page::Output, Page::Files, Page::Audio, Page::Perf, Page::Bench, Page::Speed, Page::History, Page::Advanced, Page::About];
-    pub fn name(self) -> &'static str { ["Core", "Models", "Overlay", "Output", "Files", "Audio", "Perf", "Benchmark", "Speed", "History", "Advanced", "About"][self as usize] }
+    pub const ALL: [Page; 13] = [Page::Core, Page::Models, Page::Overlay, Page::Output, Page::Filters, Page::Files, Page::Audio, Page::Perf, Page::Bench, Page::Speed, Page::History, Page::Advanced, Page::About];
+    pub fn name(self) -> &'static str { ["Core", "Models", "Overlay", "Output", "Filters", "Files", "Audio", "Perf", "Benchmark", "Speed", "History", "Advanced", "About"][self as usize] }
     pub fn line(self) -> &'static str {
         match self {
             Page::Overlay => "The bar over the taskbar while you talk.",
+            Page::Filters => "What gets taken out before it's typed.",
             Page::Output => "How the words get from here to your cursor.", Page::Files => "Voice notes and recordings, turned into text. Drop them anywhere on this window.",
             Page::Audio => "Which microphone, and how long a clip has to be.", Page::Perf => "From letting go to text on screen. Numbers only, never your words.",
             Page::Bench => "The same recording through any model, on any device, graded.", Page::Speed => "Every model on one machine. Yours will differ.",
@@ -68,7 +69,7 @@ impl Page {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Slot { ModelDir, Bus, Hwid, Dye, Num(&'static str) }
+pub enum Slot { ModelDir, Bus, Hwid, Drop, Dye, Num(&'static str) }
 
 /// What happens when you press something.
 #[derive(Clone, Debug)]

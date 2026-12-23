@@ -314,6 +314,7 @@ fn clamp(mut c: Config) -> Config {
     c.paste_settle_ms = c.paste_settle_ms.clamp(0, 2_000);
     c.type_delay_ms   = c.type_delay_ms.clamp(0, 100);
     c.intra_threads   = c.intra_threads.min(64);
+    c.filter_words    = c.filter_words.into_iter().map(|s| s.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|s| !s.is_empty()).collect();
     c.overlay_size    = c.overlay_size.clamp(60, 200);
     c.overlay_color   = c.overlay_color.map(|s| s.trim().to_lowercase()).filter(|s| s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit()));
     c.overlay_back    = c.overlay_back.min(100);

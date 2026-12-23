@@ -569,6 +569,15 @@ pub fn run(state: &State, clips: &Receiver<Clip>, out: &Sender<Transcript>) -> R
             text, sw: sw.clone(), queue_ms, asr_ms, cold: was_cold, model: name.clone(), threads,
         };
 
+        // The model wrote down everything. Switched off, this is one `if`.
+        let filters = crate::filters::Filters::of(&state.cfg.read());
+        if let (Some(f), Ok(text)) = (filters, &mut result) {
+            let t = Instant::now();
+            let clean = match crate::filters::clean(text, &f) { std::borrow::Cow::Owned(s) => Some(s), std::borrow::Cow::Borrowed(_) => None };
+            info!("filters: {:.1} µs{}", t.elapsed().as_secs_f64() * 1e6, if clean.is_some() { "" } else { ", nothing to do" });
+            if let Some(s) = clean { *text = s; }
+        }
+
         match result {
             Ok(text) if text.is_empty() => {
                 info!("heard nothing ({asr_ms} ms)");

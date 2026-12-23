@@ -21,6 +21,7 @@ const ICONS: &[(&str, &[&str])] = &[
     ("core", &["M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4"]),
     ("models", &["M5 7h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z", "M7 3h12a2 2 0 0 1 2 2v12"]),
     ("overlay", &["M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M7 15.5v.01M10 13.5v4M13 14.5v2M16 13v5"]),
+    ("filters", &["M3.5 5h17l-6.5 8v6.5l-4-2.2V13z"]),
     ("output", &["M4 11h16a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z", "M8 17h8M12 3v5M9.5 5.5L12 8l2.5-2.5"]),
     ("files", &["M6 2h9l5 5v15H6z", "M9.5 13v3M12.8 10.5v8M16 12v5"]),
     ("audio", &["M4 9h4l5-4v14l-5-4H4z", "M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"]),
@@ -403,7 +404,7 @@ impl App {
 
     pub fn open_edit(&mut self, slot: Slot) {
         let c = &self.snap.cfg;
-        let text = match slot { Slot::ModelDir => if self.snap.active == Some(super::snap::CUSTOM) { c.model_dir.display().to_string() } else { String::new() }, Slot::Bus => c.fbdirector.clone().unwrap_or_default(), Slot::Hwid => String::new(), Slot::Dye => tint::code(self.overlay_color()), Slot::Num(k) => number(k, c).4.to_string() };
+        let text = match slot { Slot::ModelDir => if self.snap.active == Some(super::snap::CUSTOM) { c.model_dir.display().to_string() } else { String::new() }, Slot::Bus => c.fbdirector.clone().unwrap_or_default(), Slot::Hwid | Slot::Drop => String::new(), Slot::Dye => tint::code(self.overlay_color()), Slot::Num(k) => number(k, c).4.to_string() };
         let text: Vec<char> = text.chars().collect();
         self.edit = Some(Edit { slot, at: text.len(), from: 0, text, slide: 0.0 });
         self.blink = self.t;
@@ -417,6 +418,7 @@ impl App {
             Slot::Num(k) => { let (min, max, _, _, v) = number(k, &self.snap.cfg); if let Ok(n) = s.parse::<i64>() { let n = n.clamp(min, max); if n != v { self.set(k, json!(n * scale(k))); } } }
             Slot::Bus => if s != self.snap.cfg.fbdirector.clone().unwrap_or_default() { self.set("fbdirector", if s.is_empty() { Value::Null } else { json!(s) }); },
             Slot::Hwid => if !s.is_empty() { let mut v = self.snap.cfg.skip_hwids.clone(); v.push(s); self.set("skip_hwids", json!(v)); },
+            Slot::Drop => if !s.is_empty() { let mut v = self.snap.cfg.filter_words.clone(); if !v.iter().any(|w| w.to_lowercase() == s.to_lowercase()) { v.push(s); self.set("filter_words", json!(v)); } },
             Slot::Dye => {
                 let c = if s.starts_with('#') { s.clone() } else { format!("#{s}") };
                 match tint::hex(&c).filter(|_| c.is_ascii() && matches!(c.len(), 4 | 7)) {

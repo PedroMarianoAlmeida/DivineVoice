@@ -223,8 +223,8 @@ impl App {
         let words = unit(1.0 - m * 2.2);
         let mut y = 8.0;
         // A short window: the rows move up a little so the covers still fit under them.
-        let row = ((r.h - self.shelf_tall(m) - 113.0) / (Page::ALL.len() - 2) as f32).clamp(28.0, 34.0);
-        let ids = ["core", "models", "overlay", "output", "files", "audio", "perf", "bench", "speed", "history", "advanced", "about"];
+        let row = ((r.h - self.shelf_tall(m) - 113.0) / (Page::ALL.len() - 2) as f32).clamp(25.0, 34.0);
+        let ids = ["core", "models", "overlay", "output", "filters", "files", "audio", "perf", "bench", "speed", "history", "advanced", "about"];
         for (i, page) in Page::ALL.into_iter().enumerate() {
             let big = i < 2;
             if i == 2 { self.pen.fill(rect(lerp(20.0, 16.0, m), y + 7.0, r.w - lerp(40.0, 32.0, m), 1.0), k.t1, 0.09); y += 15.0; }

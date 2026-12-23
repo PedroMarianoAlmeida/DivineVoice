@@ -169,6 +169,14 @@ pub struct Config {
     /// a plaintext log of everything you've ever said is a bad default.
     pub log_level: String,
 
+    /// Takes the uh out before it's typed. Off: the text goes straight through.
+    pub filters: bool,
+    /// uh, um, erm. The the, I I. ", you know,". And your own list.
+    pub filter_sounds: bool,
+    pub filter_stutters: bool,
+    pub filter_padding: bool,
+    pub filter_words: Vec<String>,
+
     /// The bar over the taskbar while you talk: your voice, then the words. Clicks
     /// go through it. Windows only for now.
     pub overlay: bool,
@@ -224,6 +232,11 @@ impl Default for Config {
             skip_hwids:      Vec::new(),
             fbdirector:      None,
             log_level:       "info".into(),
+            filters:         true,
+            filter_sounds:   true,
+            filter_stutters: true,
+            filter_padding:  false,
+            filter_words:    Vec::new(),
             overlay:         true,
             overlay_style:   OverlayStyle::Flow,
             overlay_color:   None,

@@ -63,6 +63,8 @@ CPU only on Linux for now. Details in [Build ▸ Linux](#linux).
 - **Output:** Paste, Paste plain (terminals), Unicode, or **Type**: real HID
   scancodes via [Interception](https://github.com/oblitum/Interception), which
   survives Parsec and hardware KVMs.
+- **Filters:** takes out the *uh*, the *the the* and whatever words you list, before it's typed.
+  Plain rules, no AI, microseconds. Knows that *um* is a word in Portuguese. One switch and it's off.
 - **A bar over the taskbar** while you talk: your voice, live, then the words climbing out of
   it, with the time it took and the speed. Clicks go through it, it never takes the keyboard.
   Three styles (**Flow**, **Blocks**, **Orb**), any color, any size, as see-through as you like:
@@ -128,6 +130,11 @@ device          = "cpu"         # cpu | directml | cuda
 language        = "auto"        # or "en", "pt", "ja"…
 theme           = "default"     # lain, matrix, phosphor-amber, light-sakura…
 intra_threads   = 8             # ONNX threads; default cores/2, max 8
+filters         = true          # take the "uh" out; false and the text goes straight through
+filter_sounds   = true          # uh, uhm, erm; um and er only in English
+filter_stutters = true          # the the, I I
+filter_padding  = false         # you know, I mean, like: only between commas
+filter_words    = []            # your own, ["basically"]
 overlay         = true          # the bar over the taskbar while you talk (Windows)
 overlay_style   = "flow"        # flow | blocks | orb
 # overlay_color = "#ff005d"     # leave it out and it follows the theme

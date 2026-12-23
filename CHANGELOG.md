@@ -30,6 +30,11 @@
   while you drag.
   Clicks go through, focus stays where it was, nothing runs in between.
   `overlay = false`, or the switch, and it's gone.
+- **Filters.** Takes out the uh, the "the the" and whatever words you put on
+  the list, before anything is typed. Rules, not a model: about ten
+  microseconds. "um" only goes when you're speaking English, because in
+  Portuguese it's a word. On by default; `filters = false`, or the switch, and
+  the text goes straight through. The benchmark always scores the raw words.
 - **A mic button.** Hold it to try dictation without leaving the window.
 - **For everybody:** Tab, arrows, Enter and Esc reach everything, with a ring
   you can see. Screen readers get names, states and news. Text contrast is at

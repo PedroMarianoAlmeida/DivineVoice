@@ -25,7 +25,7 @@ impl App {
         self.shift(pad, hh - y);
         let w = m.w - pad * 2.0;
         let h = match self.page {
-            Page::Overlay => self.overlay(w), Page::Output => self.output(w), Page::Files => self.files(w), Page::Audio => self.audio(w), Page::Perf => self.perf(w), Page::Bench => self.bench(w),
+            Page::Overlay => self.overlay(w), Page::Output => self.output(w), Page::Filters => self.filters(w), Page::Files => self.files(w), Page::Audio => self.audio(w), Page::Perf => self.perf(w), Page::Bench => self.bench(w),
             Page::Speed => self.speed(w), Page::History => self.history(w), Page::Advanced => self.advanced(w), Page::About => self.about(w), Page::Core | Page::Models => 0.0,
         };
         self.unshift();
@@ -83,6 +83,61 @@ impl App {
         self.rule(0.0, y, w);
         self.typing(0.0, y + 20.0, w)
     }
+    // ── what gets taken out ──
+
+    fn filters(&mut self, w: f32) -> f32 {
+        const SAID: &str = "Uh, so we were at the the lake and, you know, it was um really cold. I I went in anyway.";
+        let s = self.snap.clone();
+        let c = &s.cfg;
+        let (k, p) = (self.look.clone(), self.ap());
+        self.switch(0.0, 36.0, c.filters, "Clean up what I say", Act::Set("filters", json!(!c.filters)));
+        let mut y = 62.0;
+        y += self.small("Between the model and your cursor. A list of rules, no AI, nothing leaves this machine and it takes microseconds. Off, the text goes straight through. The benchmark always gets the raw words.", 0.0, y, w.min(620.0)) + 20.0;
+        // What it does to a sentence, with a line through what goes.
+        let r = rect(0.0, y, w, 116.0);
+        self.pen.round(r, 8.0, k.over, 1.0);
+        let f = crate::filters::Filters::of(c).unwrap_or_default();
+        let clean = crate::filters::clean(SAID, &f).into_owned();
+        let face_ = face(16.0, 500);
+        let (mut x, mut ly) = (20.0, y + 28.0);
+        let space = 4.6;
+        for (i, (word, gone)) in crate::filters::marks(SAID, &f).into_iter().enumerate() {
+            let ww = self.pen.wide(word, face_);
+            if x + ww > w - 20.0 { x = 20.0; ly += 24.0; }
+            let v = unit(self.on_spring(uid("cross", i), gone));
+            self.pen.label(word, face_, Align::Left, x, ly, 0.0, mix(k.t1, k.t3, v), 1.0);
+            self.pen.fill(rect(x - 1.0, ly + 0.5, (ww + 2.0) * v, 2.0), p.cs, 1.0);
+            x += ww + space;
+        }
+        self.pen.label(&clean, face(16.0, 650), Align::Left, 20.0, r.bottom() - 26.0, w - 40.0, k.t1, 1.0);
+        y = r.bottom() + 20.0;
+        let all = [("filter_sounds", c.filter_sounds, "Sounds", "uh, uhm, erm, and um when you're speaking English. In Portuguese um is a word, so it stays."),
+            ("filter_stutters", c.filter_stutters, "Stutters", "the the, I I, it's it's. Small words only: many, many people keeps both."),
+            ("filter_padding", c.filter_padding, "Padding", "you know, I mean and like, when they stand between commas.")];
+        for (key, on, name, how) in all {
+            if !c.filters { self.pen.fade = 0.45; }
+            self.switch(0.0, y + 16.0, on, name, Act::Set(key, json!(!on)));
+            self.pen.fade = 1.0;
+            if !c.filters { if let Some(z) = self.zones.last_mut() { z.off = true; } }
+            y += 36.0;
+            y += self.small(how, 46.0, y, w - 46.0) + 14.0;
+        }
+        y += 6.0;
+        self.rule(0.0, y, w);
+        y += 20.0;
+        self.head("Your own", 0.0, y + 10.0);
+        y += 30.0;
+        y += self.small("A word or a few, taken out wherever they turn up.", 0.0, y, w) + 12.0;
+        for (i, word) in c.filter_words.iter().enumerate() {
+            self.pen.label(word, face(14.0, 550), Align::Left, 0.0, y + 15.0, w.min(420.0) - 50.0, k.t1, 1.0);
+            let rest: Vec<_> = c.filter_words.iter().enumerate().filter(|x| x.0 != i).map(|x| x.1.clone()).collect();
+            self.icon_button(w.min(420.0) - 30.0, y + 15.0, "close", &format!("Remove {word}"), Act::Set("filter_words", json!(rest)));
+            y += 32.0;
+        }
+        self.field(rect(0.0, y, w.min(420.0), 36.0), Slot::Drop, "Add a word to take out", "basically, then Enter");
+        y + 44.0
+    }
+
     // ── the bar over the taskbar ──
 
     fn overlay(&mut self, w: f32) -> f32 {

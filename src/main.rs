@@ -69,6 +69,7 @@ mod chord;
 mod clips;
 mod config;
 mod dsp;
+mod filters;
 mod history;
 #[cfg(target_os = "windows")]
 mod hotkey;
