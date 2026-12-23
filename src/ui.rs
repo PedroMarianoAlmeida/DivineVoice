@@ -75,6 +75,12 @@ pub enum UserEvent {
     Drop(Vec<std::path::PathBuf>),
     /// Mic loudness 0..1, 20 Hz while recording. Only a visible window hears it.
     Level(f32),
+    /// Body, vowels, and sibilants from the live recording: the WebView draws
+    /// these around the Core microphone just as the native Windows UI does.
+    Bands(Vec<crate::dsp::Band>),
+    /// The completed voice shape is useful after release, while the transcript
+    /// is on its way to the cursor.
+    Heard(String, Arc<Vec<crate::dsp::Band>>),
 }
 
 static PROXY: OnceLock<Mutex<EventLoopProxy<UserEvent>>> = OnceLock::new();
@@ -103,9 +109,16 @@ pub fn push_state() { post(UserEvent::Refresh) }
 /// is worth skipping the JSON for, and a hidden window drops it unsent.
 pub fn level(v: f32) { post(UserEvent::Level(v)) }
 
-/// The native window draws these (src/gui); the page has nowhere to put them.
-pub fn bands(_: &[crate::dsp::Band]) {}
-pub fn heard(_: &str, _: &std::sync::Arc<Vec<crate::dsp::Band>>) {}
+/// The real three-band voice shape, in 10 ms slices.
+pub fn bands(b: &[crate::dsp::Band]) {
+    if !b.is_empty() { post(UserEvent::Bands(b.to_vec())); }
+}
+
+/// Keep the completed shape around briefly while the Core page presents the
+/// result. The transcript itself remains in Rust's normal history flow.
+pub fn heard(text: &str, wave: &std::sync::Arc<Vec<crate::dsp::Band>>) {
+    post(UserEvent::Heard(text.into(), Arc::clone(wave)));
+}
 
 struct Settings { window: Window, view: WebView }
 
@@ -198,6 +211,16 @@ pub fn run(state: Arc<State>, open_at_start: bool) -> Result<()> {
             Event::UserEvent(UserEvent::Level(v)) => {
                 if let Some(s) = settings.as_ref().filter(|s| s.window.is_visible()) {
                     s.send(&format!(r#"{{"ev":"level","data":{v:.3}}}"#));
+                }
+            }
+            Event::UserEvent(UserEvent::Bands(bands)) => {
+                if let Some(s) = settings.as_ref().filter(|s| s.window.is_visible()) {
+                    s.send(&ipc::envelope("bands", &bands));
+                }
+            }
+            Event::UserEvent(UserEvent::Heard(text, wave)) => {
+                if let Some(s) = settings.as_ref().filter(|s| s.window.is_visible()) {
+                    s.send(&ipc::envelope("heard", &serde_json::json!({ "text": text, "wave": wave.as_slice() })));
                 }
             }
 

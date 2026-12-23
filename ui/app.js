@@ -1468,14 +1468,13 @@ const burstAt = (el, n = 22, P = 1) => {
 
 // ── the stage: the scope around the mic, and the words flying out ────────
 //
-// Recording: the bars are your voice. Rust measures the mic every 50 ms
-// (audio.rs, `level` events, 0..1) and the ring follows it: fast up, slow
-// down, like a VU needle. A wave runs around the ring so it reads as sound,
-// but its height is the level. Idle: a still ring, zero frames.
+// Recording: the bars are your voice. Rust sends a three-band voice shape
+// (body, vowels, and sibilants) every 10 ms, with mic level as a fallback
+// while the first frame arrives. Idle: a still ring, zero frames.
 // Transcribing: a sweep. On the way out of recording the ring burns into
 // particles that fly to the window on the right.
 
-const SCOPE = { raf: 0, t0: 0, mode: 'idle', burn: 0, lv: 0, lvT: 0 };
+const SCOPE = { raf: 0, t0: 0, mode: 'idle', burn: 0, lv: 0, lvT: 0, bands: [] };
 const scopeGeo = () => {
   const cv = $('#scope'), st = $('#stage'), mic = $('#mic');
   if (!cv || !st || !mic) return null;
@@ -1497,7 +1496,13 @@ const scopeDraw = (now = performance.now()) => {
   for (let i = 0; i < N; i++) {
     const a = (i / N) * Math.PI * 2 - Math.PI / 2;
     let len;
-    if (mode === 'recording') { const wv = (0.5 + 0.5 * Math.sin(a * 3 - t * 5)) * (0.6 + 0.4 * Math.sin(a * 7 + t * 3.1)); len = 4 + 3 * wv + 44 * lv * (0.45 + 0.55 * wv); }
+    if (mode === 'recording') {
+      const band = SCOPE.bands.length && SCOPE.bands[Math.floor(i * SCOPE.bands.length / N)];
+      // The high band is quiet but carries the consonants people see most, so
+      // lift it a little. This mirrors the DSP's own sibilant compensation.
+      const voice = band ? Math.min(1, band[0] * .40 + band[1] * .35 + band[2] * .50) : lv;
+      len = 4 + 46 * voice;
+    }
     else if (mode === 'transcribing') { const d = ((a - t * 4) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2); len = 3 + 16 * Math.max(0, 1 - d / 1.2); }
     else len = 3 + 1.5 * Math.sin(a * 6);
     len *= 1 - burn;
@@ -1694,6 +1699,14 @@ const ON = {
     if (S.snap?.status.mode !== 'recording') return;
     SCOPE.lvT = v;
     vuSet(v);
+  },
+  bands: (bands) => {
+    if (S.snap?.status.mode !== 'recording' || !Array.isArray(bands)) return;
+    SCOPE.bands.push(...bands);
+    SCOPE.bands = SCOPE.bands.slice(-72);
+  },
+  heard: (d) => {
+    if (Array.isArray(d?.wave)) SCOPE.bands = d.wave.slice(-72);
   },
 
   // ── benchmark ──
