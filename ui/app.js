@@ -115,6 +115,7 @@ const cfg = () => S.snap.config;
 const PAGES = {
   general:  { name: 'Core',      jp: '核',   icon: I.core,     line: 'Hold it. <i>Say it.</i> Let go.',            view: () => viewGeneral() },
   output:   { name: 'Output',    jp: '出力', icon: I.output,   line: 'How the words <i>land.</i>',                  view: () => viewOutput() },
+  filters:  { name: 'Filters',   jp: '整',   icon: I.advanced, line: 'Keep the words. Lose the <i>noise.</i>',      view: () => viewFilters() },
   files:    { name: 'Files',     jp: '書類', icon: I.files,    line: 'Voice notes you <i>won\'t play.</i>',         view: () => viewFiles() },
   models:   { name: 'Models',    jp: '模型', icon: I.models,   line: 'Every brain, <i>all local.</i>',               view: () => viewModels() },
   audio:    { name: 'Audio',     jp: '音',   icon: I.audio,    line: 'What it <i>hears.</i>',                        view: () => viewAudio() },
@@ -341,6 +342,34 @@ function viewOutput() {
         ${num('type_delay_ms', c.type_delay_ms, 'ms/char', '0 = flat out · 5 = KVM-safe', 0, 100)}
         ${num('paste_settle_ms', c.paste_settle_ms, 'ms', 'before clipboard restore', 0, 2000)}
       </div>
+    </section>`;
+}
+
+// The recognizer is deliberately left alone. These tiny, explicit rules run
+// after transcription and before delivery, so a person can see and control
+// exactly what is removed from their words.
+function viewFilters() {
+  const c = cfg(), words = c.filter_words || [];
+  const custom = words.length
+    ? `<div class="filter-words">${words.map((word, i) => `<span class="filter-word"><b>${esc(word)}</b><button class="filter-x" data-act="filter_remove" data-index="${i}" aria-label="Stop removing ${esc(word)}">×</button></span>`).join('')}</div>`
+    : '<p class="desc" style="margin:12px 0 0">No custom words yet.</p>';
+  return `${head('Filters', 'Small local rules clean up a transcript before it reaches your cursor.')}
+    <section class="card">
+      ${h2('Clean-up', '整')}
+      <p class="desc">Turn this off to deliver the recognizer’s raw words exactly as heard.</p>
+      <div class="row">${sw('filters', c.filters, 'Clean dictated text')}</div>
+      <div class="filter-rules ${c.filters ? '' : 'off'}">
+        <div class="row">${sw('filter_sounds', c.filter_sounds, 'Remove filler sounds')}<span class="dim">um, uh, er</span></div>
+        <div class="row">${sw('filter_stutters', c.filter_stutters, 'Collapse repeated words')}<span class="dim">the the → the</span></div>
+        <div class="row">${sw('filter_padding', c.filter_padding, 'Trim padding words')}<span class="dim">at the start/end</span></div>
+      </div>
+    </section>
+    <section class="card">
+      ${h2('Your words', '語')}
+      <p class="desc">Words or short phrases to remove. They are stored locally with the rest of your settings.</p>
+      <div class="row"><input id="filter-word" type="text" placeholder="for example: you know" style="flex:1" autocomplete="off">
+        <button class="btn primary" data-act="filter_add">Add</button></div>
+      ${custom}
     </section>`;
 }
 
@@ -1875,6 +1904,17 @@ const ACT = {
   },
   // Same, but data-v is JSON: booleans and null survive the trip.
   fset: (el) => ipc('set', { key: el.dataset.k, value: JSON.parse(el.dataset.v) }),
+  filter_add: () => {
+    const input = document.getElementById('filter-word');
+    const word = input?.value.trim();
+    if (!word || cfg().filter_words.includes(word)) return;
+    ipc('set', { key: 'filter_words', value: [...cfg().filter_words, word] });
+    input.value = '';
+  },
+  filter_remove: (el) => {
+    const index = Number(el.dataset.index);
+    ipc('set', { key: 'filter_words', value: cfg().filter_words.filter((_, i) => i !== index) });
+  },
   // ── files ──
   files_browse: () => ipc('files_browse'),
   files_stop:   () => ipc('files_stop'),

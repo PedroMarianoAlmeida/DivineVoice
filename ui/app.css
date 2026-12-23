@@ -116,6 +116,15 @@ input, textarea, select, button { font: inherit; color: inherit; }
   animation: flow 6s linear infinite;
 }
 
+/* Filters: small, explicit rules rather than a hidden language model. */
+.filter-rules { display: grid; gap: 10px; margin-top: 16px; }
+.filter-rules.off { opacity: .48; pointer-events: none; }
+.filter-rules .row { justify-content: flex-start; gap: 12px; }
+.filter-words { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.filter-word { display: inline-flex; align-items: center; gap: 7px; padding: 5px 6px 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--s0); font: 12px var(--jb); }
+.filter-x { width: 18px; height: 18px; border: 0; border-radius: 50%; background: transparent; color: var(--dim); cursor: pointer; font: 16px/16px var(--km); }
+.filter-x:hover { color: var(--bad); background: color-mix(in oklab, var(--bad) 12%, transparent); }
+
 /* the page's own scrollbar wears the gradient */
 #page::-webkit-scrollbar, .tp-body::-webkit-scrollbar, .table-wrap::-webkit-scrollbar, .term-body::-webkit-scrollbar { width: 9px; height: 9px; }
 #page::-webkit-scrollbar-thumb { background: linear-gradient(var(--g1), var(--acc), var(--g3)); border-radius: 5px; border: 3px solid var(--bg); }
