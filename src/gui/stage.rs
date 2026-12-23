@@ -222,11 +222,13 @@ impl App {
         self.clip(rect(0.0, 0.0, r.w, r.h));
         let words = unit(1.0 - m * 2.2);
         let mut y = 8.0;
-        let ids = ["core", "models", "output", "files", "audio", "perf", "bench", "speed", "history", "advanced", "about"];
+        // A short window: the rows move up a little so the covers still fit under them.
+        let row = ((r.h - self.shelf_tall(m) - 113.0) / (Page::ALL.len() - 2) as f32).clamp(28.0, 34.0);
+        let ids = ["core", "models", "overlay", "output", "files", "audio", "perf", "bench", "speed", "history", "advanced", "about"];
         for (i, page) in Page::ALL.into_iter().enumerate() {
             let big = i < 2;
             if i == 2 { self.pen.fill(rect(lerp(20.0, 16.0, m), y + 7.0, r.w - lerp(40.0, 32.0, m), 1.0), k.t1, 0.09); y += 15.0; }
-            let h = if big { 44.0 } else { 34.0 };
+            let h = if big { 44.0 } else { row };
             let b = rect(8.0, y, r.w - 16.0, h);
             y += h;
             let id = uid("nav", i);
@@ -247,21 +249,24 @@ impl App {
             z.on = Some(on);
             if m > 0.5 { z.tip = page.name().into(); }
         }
-        self.shelf(p, r.w, r.h, m);
+        if r.h - self.shelf_tall(m) >= y { self.shelf(p, r.w, r.h, m); }
         self.unclip();
         self.unshift();
     }
 
     /// What's downloaded, small, one press away.
+    fn shelf_tall(&self, m: f32) -> f32 {
+        let n = if m > 0.5 { 1 } else { self.shelves().0.len() };
+        let lines = n.div_ceil(4) as f32;
+        lines * 44.0 + (lines - 1.0) * 14.0 + lerp(54.0, 22.0, m)
+    }
     fn shelf(&mut self, p: &Ink, w: f32, h: f32, m: f32) {
         let k = self.look.clone();
         let have = self.shelves().0;
         if have.is_empty() { return; }
         let wish = self.snap.wish();
         let shown: Vec<_> = if m > 0.5 { have.iter().copied().filter(|x| *x == wish).collect() } else { have };
-        let lines = shown.len().div_ceil(4) as f32;
-        let tall = lines * 44.0 + (lines - 1.0) * 14.0 + lerp(54.0, 22.0, m);
-        let top = h - tall;
+        let top = h - self.shelf_tall(m);
         self.pen.fill(rect(0.0, top, w, 1.0), k.t1, 0.09);
         let hot = shown.iter().find(|x| self.hot == Some(uid("shelf", *x))).map(|x| self.snap.name(x));
         self.pen.label(hot.as_deref().unwrap_or("Downloaded"), face(12.0, 550), Align::Left, 16.0, top + 21.0, w - 32.0, k.t3, unit(1.0 - m * 2.2));

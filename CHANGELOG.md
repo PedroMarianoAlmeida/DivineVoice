@@ -21,9 +21,11 @@
   bends its edge. Let go: a line reads it, the words climb out, it leaves.
   Under them: release to text in ms, how many words, and how many a second
   the model makes at that pace. A long dictation shows its last two lines.
-  A slider on Output sets the size, and the bar shows up while you drag.
+  It has its own page: size, how solid the background is (down to none at
+  all), and whether it shows the words and the numbers. The bar shows up
+  while you drag.
   Clicks go through, focus stays where it was, nothing runs in between.
-  `overlay = false`, or the switch on Output, and it's gone.
+  `overlay = false`, or the switch, and it's gone.
 - **A mic button.** Hold it to try dictation without leaving the window.
 - **For everybody:** Tab, arrows, Enter and Esc reach everything, with a ring
   you can see. Screen readers get names, states and news. Text contrast is at

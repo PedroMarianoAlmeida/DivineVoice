@@ -31,7 +31,7 @@
 //   snap    the world, copied once per change, so painting never locks
 //   app     state, mouse, keys      talk    one dictation, start to finish
 //   stage   title bar, rail, hero, transport bar
-//   home / pages / bench / about    the eleven pages
+//   home / pages / bench / about    the pages
 //   bits    buttons, menus, fields  player  sound out
 //   hud     the bar over the taskbar while you talk
 //   shell   Win32: the window, the loop, the tray, screen readers

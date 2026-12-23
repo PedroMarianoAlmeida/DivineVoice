@@ -407,23 +407,30 @@ impl Pen {
     pub fn unturn(&mut self) { if let Some(m) = self.turns.pop() { unsafe { self.cx.SetTransform(&m); } } }
 
     pub fn clip(&mut self, r: Rect) { unsafe { self.cx.PushAxisAlignedClip(&r.d2d(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); } self.fences.push(Fence::Box); }
-    fn layer(&mut self, g: Option<ID2D1Geometry>) {
+    /// Everything until `unclip` comes up out of nothing between x0 and x1.
+    pub fn clip_fade(&mut self, x0: f32, x1: f32) {
+        let f = std::mem::replace(&mut self.fade, 1.0);
+        let b = self.wash((x0, 0.0), (x1, 0.0), &[(0.0, [0.0; 3], 0.0), (1.0, [0.0; 3], 1.0)]);
+        self.fade = f;
+        self.layer(None, b.and_then(|b| b.cast().ok()));
+    }
+    fn layer(&mut self, g: Option<ID2D1Geometry>, veil: Option<ID2D1Brush>) {
         let p = D2D1_LAYER_PARAMETERS1 {
             contentBounds: D2D_RECT_F { left: f32::MIN, top: f32::MIN, right: f32::MAX, bottom: f32::MAX }, geometricMask: std::mem::ManuallyDrop::new(g),
-            maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: Matrix3x2::identity(), opacity: 1.0, ..Default::default()
+            maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: Matrix3x2::identity(), opacity: 1.0, opacityBrush: std::mem::ManuallyDrop::new(veil), ..Default::default()
         };
         // SAFETY: the struct lives through the call; the geometry it holds is let go right after.
         unsafe { self.cx.PushLayer(&p, None); }
-        drop(std::mem::ManuallyDrop::into_inner(p.geometricMask));
+        drop((std::mem::ManuallyDrop::into_inner(p.geometricMask), std::mem::ManuallyDrop::into_inner(p.opacityBrush)));
         self.fences.push(Fence::Layer);
     }
     pub fn clip_round(&mut self, r: Rect, rad: f32) {
         let g = unsafe { self.f2.CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT { rect: r.d2d(), radiusX: rad, radiusY: rad }) };
-        self.layer(g.ok().and_then(|g| g.cast().ok()));
+        self.layer(g.ok().and_then(|g| g.cast().ok()), None);
     }
     pub fn clip_disc(&mut self, x: f32, y: f32, r: f32) {
         let g = unsafe { self.f2.CreateEllipseGeometry(&D2D1_ELLIPSE { point: pt(x, y), radiusX: r, radiusY: r }) };
-        self.layer(g.ok().and_then(|g| g.cast().ok()));
+        self.layer(g.ok().and_then(|g| g.cast().ok()), None);
     }
     pub fn unclip(&mut self) {
         match self.fences.pop() { Some(Fence::Box) => unsafe { self.cx.PopAxisAlignedClip() }, Some(Fence::Layer) => unsafe { self.cx.PopLayer() }, None => {} }
@@ -433,6 +440,11 @@ impl Pen {
 
     fn dip(&self, c: Rgb, a: f32) -> &ID2D1SolidColorBrush { unsafe { self.ink.SetColor(&color(c, a * self.fade)); } &self.ink }
     pub fn fill(&self, r: Rect, c: Rgb, a: f32) { unsafe { self.cx.FillRectangle(&r.d2d(), self.dip(c, a)); } }
+    /// Like `round`, but it takes the place of what's there instead of lying on top: half clear is half clear.
+    pub fn punch(&self, r: Rect, rad: f32, c: Rgb, a: f32) {
+        // SAFETY: plain setters around one fill.
+        unsafe { self.cx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY); self.round(r, rad, c, a); self.cx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER); }
+    }
     pub fn round(&self, r: Rect, rad: f32, c: Rgb, a: f32) {
         let rad = rad.min(r.w * 0.5).min(r.h * 0.5).max(0.0);
         unsafe { self.cx.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r.d2d(), radiusX: rad, radiusY: rad }, self.dip(c, a)); }

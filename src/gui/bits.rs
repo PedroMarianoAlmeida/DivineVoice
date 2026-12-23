@@ -20,6 +20,7 @@ const ICONS: &[(&str, &[&str])] = &[
     ("fold", &["M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z", "M9.5 4v16"]),
     ("core", &["M3 10v4M7.5 6v12M12 3v18M16.5 7v10M21 10v4"]),
     ("models", &["M5 7h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z", "M7 3h12a2 2 0 0 1 2 2v12"]),
+    ("overlay", &["M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M7 15.5v.01M10 13.5v4M13 14.5v2M16 13v5"]),
     ("output", &["M4 11h16a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z", "M8 17h8M12 3v5M9.5 5.5L12 8l2.5-2.5"]),
     ("files", &["M6 2h9l5 5v15H6z", "M9.5 13v3M12.8 10.5v8M16 12v5"]),
     ("audio", &["M4 9h4l5-4v14l-5-4H4z", "M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"]),
@@ -77,6 +78,7 @@ pub fn number(key: &str, c: &Config) -> (i64, i64, i64, &'static str, i64) {
         "max_ms" => (1, 600, 10, "s", i64::from(c.max_ms) / 1000),
         "intra_threads" => (0, 64, 1, "", c.intra_threads as i64),
         "overlay_size" => (60, 200, 5, "%", c.overlay_size.into()),
+        "overlay_back" => (0, 100, 5, "%", c.overlay_back.into()),
         "history_max" => (1, 10_000, 10, "", c.history_max as i64),
         _ => (8, 4096, 8, "", c.perf_max as i64),
     }
@@ -270,11 +272,12 @@ impl App {
         if v == was { return; }
         self.slide = Some((key, x0, w, v));
         self.dirty = true;
-        if key == "overlay_size" { super::hud::try_size(v as u32); }
+        super::hud::try_on(key, v as u32);
     }
     pub fn nudge(&mut self, key: &'static str, d: i64) {
         self.bump(key, d);
-        if key == "overlay_size" { super::hud::try_size(self.state.cfg.read().overlay_size); }
+        let v = number(key, &self.state.cfg.read()).4;
+        super::hud::try_on(key, v as u32);
     }
 
     pub fn bump(&mut self, key: &'static str, d: i64) {

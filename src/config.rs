@@ -162,6 +162,11 @@ pub struct Config {
     pub overlay: bool,
     /// How big, in percent.
     pub overlay_size: u32,
+    /// How solid its background is, in percent. 0: only the voice and the words.
+    pub overlay_back: u32,
+    /// When you let go: the words, and the time and speed under them.
+    pub overlay_words: bool,
+    pub overlay_stats: bool,
 
     /// Keep the last `history_max` transcripts in history.json. Opt-in, same
     /// reason as above.
@@ -205,6 +210,9 @@ impl Default for Config {
             log_level:       "info".into(),
             overlay:         true,
             overlay_size:    100,
+            overlay_back:    100,
+            overlay_words:   true,
+            overlay_stats:   true,
             history:         false,
             history_max:     100,
             perf_max:        64,

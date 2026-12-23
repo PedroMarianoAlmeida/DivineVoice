@@ -51,12 +51,13 @@ pub const BAR: f32 = 92.0;
 pub const TOP: f32 = 40.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
-pub enum Page { Core, Models, Output, Files, Audio, Perf, Bench, Speed, History, Advanced, About }
+pub enum Page { Core, Models, Overlay, Output, Files, Audio, Perf, Bench, Speed, History, Advanced, About }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::Core, Page::Models, Page::Output, Page::Files, Page::Audio, Page::Perf, Page::Bench, Page::Speed, Page::History, Page::Advanced, Page::About];
-    pub fn name(self) -> &'static str { ["Core", "Models", "Output", "Files", "Audio", "Perf", "Benchmark", "Speed", "History", "Advanced", "About"][self as usize] }
+    pub const ALL: [Page; 12] = [Page::Core, Page::Models, Page::Overlay, Page::Output, Page::Files, Page::Audio, Page::Perf, Page::Bench, Page::Speed, Page::History, Page::Advanced, Page::About];
+    pub fn name(self) -> &'static str { ["Core", "Models", "Overlay", "Output", "Files", "Audio", "Perf", "Benchmark", "Speed", "History", "Advanced", "About"][self as usize] }
     pub fn line(self) -> &'static str {
         match self {
+            Page::Overlay => "The bar over the taskbar while you talk.",
             Page::Output => "How the words get from here to your cursor.", Page::Files => "Voice notes and recordings, turned into text. Drop them anywhere on this window.",
             Page::Audio => "Which microphone, and how long a clip has to be.", Page::Perf => "From letting go to text on screen. Numbers only, never your words.",
             Page::Bench => "The same recording through any model, on any device, graded.", Page::Speed => "Every model on one machine. Yours will differ.",
@@ -74,7 +75,7 @@ pub enum Slot { ModelDir, Bus, Hwid, Num(&'static str) }
 pub enum Act {
     Nil, Go(Page), Detail(&'static str), Back, Send(Value), Set(&'static str, Value),
     Use(&'static str, (f32, f32)), Sure(String, Box<Act>), Pop(Rect, super::bits::Menu), Shut, Theme(String),
-    Talk, Learn, Unfold, Rail, Min, Max, Close, Edit(Slot), Step(&'static str, i64), Thumb(&'static str), Slide(&'static str),
+    Talk, Learn, Unfold, Rail, Min, Max, Close, Edit(Slot), Step(&'static str, i64), Thumb(&'static str), Slide(&'static str), Look,
     Say(&'static str), Play(u64), Bench(super::bench::Do), Metric(usize), Row(u64),
 }
 
@@ -501,7 +502,13 @@ impl App {
             Act::Detail(id) => self.go(Page::Models, Some(id)),
             Act::Back => self.go(Page::Models, None),
             Act::Send(v) => self.send(v),
-            Act::Set(k, v) => { self.pop = None; self.set(k, v); }
+            Act::Set(k, v) => {
+                self.pop = None;
+                self.set(k, v);
+                // Changed how the bar looks: here's how it looks.
+                if k.starts_with("overlay") && self.state.cfg.read().overlay { super::hud::try_on(k, 0); }
+            }
+            Act::Look => super::hud::try_on("", 0),
             Act::Use(id, at) => { self.pop = None; self.wash_from = From(Some(at)); self.send(json!({ "cmd": "model_use", "id": id })); self.toast = None; }
             Act::Sure(k, then) => {
                 if self.sure.as_ref().is_some_and(|s| s.0 == k) { self.sure = None; self.act(*then, shift); } else { self.sure = Some((k, self.t + 3.0)); }

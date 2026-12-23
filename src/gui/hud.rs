@@ -8,9 +8,10 @@
 // Clicks fall through it, it never takes the keyboard, and between dictations it
 // isn't there: hidden, not a frame drawn. `overlay = false` and it's not even made.
 
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
+
+use parking_lot::Mutex;
 
 use windows::core::w;
 use windows::Win32::Foundation::*;
@@ -49,9 +50,12 @@ const STATS: f32 = 22.0;
 #[derive(Clone, Copy, PartialEq)]
 enum Phase { Gone, Rec, Scan, Said, Note, Demo, Leaving }
 
-/// The size somebody is trying out on the Output page, in percent. 0: nobody is.
-static TRY: AtomicU32 = AtomicU32::new(0);
-pub fn try_size(pct: u32) { TRY.store(pct, Ordering::Relaxed); }
+/// What somebody is trying out on the Overlay page.
+#[derive(Clone, Copy, PartialEq)]
+enum Try { Size(u32), Back(u32), Words }
+static TRY: Mutex<Option<Try>> = Mutex::new(None);
+/// A setting of ours just changed, or is being dragged and isn't saved yet. Any other name: show the whole thing once.
+pub fn try_on(key: &str, v: u32) { *TRY.lock() = Some(match key { "overlay_size" => Try::Size(v), "overlay_back" => Try::Back(v), _ => Try::Words }); }
 
 pub struct Hud {
     hwnd: HWND, home: HWND, pen: Pen, state: Arc<State>, ink: Ink, px: (u32, u32, u32),
@@ -61,7 +65,9 @@ pub struct Hud {
     /// The dot and the seconds. The wave. The words.
     side: Spring, voice: Spring, word: Spring,
     /// The numbers: ms, words, words a second. They run up from zero with `stat`.
-    stat: Spring, stats: Option<[f64; 3]>, pct: Option<u32>,
+    stat: Spring, stats: Option<[f64; 3]>, trial: Option<Try>,
+    /// How solid the background is, 0..1. How tall the line of numbers is: 0 if you don't want it.
+    back: f32, strip: f32,
     level: f32, lv: f32, quick: f32, hist: [f32; 64], tick: f32,
     env: Vec<Band>, head: f32, since: f64, secs: f32,
     scan: f32, scan0: f64, scan_s: f32,
@@ -80,6 +86,9 @@ extern "system" fn proc(hwnd: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
 }
 
 const fn words_face(fs: f32) -> Face { face(fs, 650).track(-0.02).wrap(0, 1.22) }
+
+/// Perf's three numbers for one run: ms from release to text, words, words a second.
+fn three(e: &crate::perf::Entry) -> [f64; 3] { [e.total_ms, f64::from(e.words), if e.asr_ms > 0.0 { f64::from(e.words) * 1000.0 / e.asr_ms } else { 0.0 }] }
 
 impl Hud {
     /// Made once and kept hidden, so the first word doesn't wait for a GPU to wake up.
@@ -102,7 +111,7 @@ impl Hud {
         let mut me = Hud {
             hwnd, home, pen, ink: look.inks[0], state, px, phase: Phase::Gone, mode: Mode::Idle, hz: 60, t0: now, last: now, t: 0.0,
             up: sp(0.0, 0.42, 0.62), w: sp(DOT, 0.46, 0.68), h: sp(DOT, 0.4, 0.72), a: sp(0.0, 0.34, 1.0), b: sp(1.0, 0.34, 1.0),
-            side: sp(0.0, 0.3, 1.0), voice: sp(0.0, 0.4, 1.0), word: sp(0.0, 0.2, 1.0), stat: sp(0.0, 0.55, 1.0), stats: None, pct: None,
+            side: sp(0.0, 0.3, 1.0), voice: sp(0.0, 0.4, 1.0), word: sp(0.0, 0.2, 1.0), stat: sp(0.0, 0.55, 1.0), stats: None, trial: None, back: 1.0, strip: STATS,
             level: 0.0, lv: 0.0, quick: 0.0, hist: [0.0; 64], tick: 0.0, env: vec![], head: 0.0, since: 0.0, secs: 0.0, scan: 1.0, scan0: 0.0, scan_s: 0.2,
             said: String::new(), words: vec![], dips: vec![], size: (0.0, 0.0, 20.0), land: -9.0, leave_at: None, sink_at: None,
         };
@@ -120,8 +129,8 @@ impl Hud {
             // You may be talking again already: then those words are old news.
             News::Heard(s, w) if self.phase == Phase::Scan || (self.phase == Phase::Rec && self.state.mode() != Mode::Recording) => self.heard(s, w),
             // It's delivered and the books are closed.
-            News::Push(ev, _) if ev == "perf" && self.phase == Phase::Said && self.stats.is_none() => if let Some(e) = self.state.perf.list().first() {
-                self.stats = Some([e.total_ms, f64::from(e.words), if e.asr_ms > 0.0 { f64::from(e.words) * 1000.0 / e.asr_ms } else { 0.0 }]);
+            News::Push(ev, _) if ev == "perf" && self.phase == Phase::Said && self.stats.is_none() && self.strip > 0.0 => if let Some(e) = self.state.perf.list().first() {
+                self.stats = Some(three(e));
                 self.stat.go(1.0);
             },
             _ => {}
@@ -129,8 +138,8 @@ impl Hud {
     }
 
     pub fn mode(&mut self, now: Mode) {
-        let pct = TRY.swap(0, Ordering::Relaxed);
-        if pct > 0 && now == Mode::Idle { self.demo(pct); }
+        let t = TRY.lock().take();
+        if let Some(t) = t.filter(|_| now == Mode::Idle && self.mode == Mode::Idle) { self.demo(t); }
         let was = std::mem::replace(&mut self.mode, now);
         if was == now { return; }
         match (now, self.phase) {
@@ -148,9 +157,9 @@ impl Hud {
     fn clock(&self) -> f64 { self.t0.elapsed().as_secs_f64() }
 
     /// Somebody is dragging the slider: this is what it would look like.
-    fn demo(&mut self, pct: u32) {
-        self.pct = Some(pct);
-        if self.phase != Phase::Demo {
+    fn demo(&mut self, t: Try) {
+        self.trial = Some(t);
+        if self.phase != Phase::Demo || t == Try::Words {
             self.ready();
             if self.env.is_empty() { self.env = self.state.history.list().first().map(|e| crate::dsp::unpack(&e.wave)).unwrap_or_default(); }
             self.a.jump(0.0);
@@ -158,7 +167,13 @@ impl Hud {
             self.scan = 1.0;
             self.phase = Phase::Demo;
             self.show();
-        } else { self.place(); }
+            if t == Try::Words {
+                self.land("This is where the words land.");
+                let last = self.state.perf.list().into_iter().next();
+                if self.strip > 0.0 { self.stats = Some(last.map_or([175.0, 6.0, 52.0], |e| three(&e))); self.stat.go(1.0); }
+                return;
+            }
+        } else { if let Try::Back(b) = t { self.back = b as f32 / 100.0; } self.place(); }
         self.leave_at = Some(self.clock() + 1.6);
     }
 
@@ -167,7 +182,7 @@ impl Hud {
         // SAFETY: plain queries.
         let front = unsafe { GetForegroundWindow() == self.home && IsWindowVisible(self.home).as_bool() };
         if front || self.state.bench.lock().armed { if self.phase != Phase::Gone { self.leave(); } return; }
-        self.pct = None;
+        self.trial = None;
         self.ready();
         self.phase = Phase::Rec;
         (self.since, self.head, self.scan, self.secs) = (self.t, 0.0, 1.0, 0.0);
@@ -179,6 +194,7 @@ impl Hud {
     fn ready(&mut self) {
         let (theme, id) = { let c = self.state.cfg.read(); (c.theme.clone(), crate::models::which(&c.model_dir).map_or(super::snap::CUSTOM, |s| s.id)) };
         self.ink = *Look::new(look::theme(&theme)).ink(id);
+        self.back = if let Some(Try::Back(b)) = self.trial { b } else { self.state.cfg.read().overlay_back } as f32 / 100.0;
         self.t = self.clock();
         if self.phase == Phase::Gone {
             self.last = Instant::now();
@@ -215,7 +231,7 @@ impl Hud {
             let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut dpi, &mut y);
             // The same bar on every screen is a speck on a big one: past 1080 high it grows along.
             let tall = (i.rcMonitor.bottom - i.rcMonitor.top) as f32 * 96.0 / dpi as f32;
-            let pct = self.pct.unwrap_or_else(|| self.state.cfg.read().overlay_size) as f32 / 100.0;
+            let pct = if let Some(Try::Size(p)) = self.trial { p } else { self.state.cfg.read().overlay_size } as f32 / 100.0;
             let widest = (i.rcMonitor.right - i.rcMonitor.left) as f32 * 96.0 / W;
             let dpi = (dpi as f32 * (tall / 1080.0).clamp(1.0, 1.6) * pct).min(widest) as u32;
             let mut a = i.rcWork;
@@ -246,17 +262,25 @@ impl Hud {
     }
 
     fn heard(&mut self, text: &str, wave: &Arc<Vec<Band>>) {
-        self.t = self.clock();
         self.env = wave.to_vec();
         self.a.go(0.0);
         self.b.go(self.env.len().max(2) as f32 - 1.0);
+        self.land(text.trim());
+    }
+
+    /// The words come out, and the numbers under them. Or only one of the two, or neither.
+    fn land(&mut self, text: &str) {
+        let (words, stats) = { let c = self.state.cfg.read(); (c.overlay_words, c.overlay_stats) };
+        self.t = self.clock();
         (self.phase, self.scan, self.land) = (Phase::Said, 1.0, self.t);
-        self.lay(text.trim());
+        self.strip = if stats { STATS } else { 0.0 };
+        if !words && !stats { self.leave(); return; }
+        if words { self.lay(text); } else { (self.size, self.dips) = ((0.0, 0.0, 20.0), vec![]); }
         let n = self.said.chars().count() as f64;
         let last = self.words.last().map_or(0.0, |w| f64::from(w.at) / 1000.0);
         self.leave_at = Some(self.t + last + 0.43 + (1.4 + n * 0.017).min(3.8));
-        self.w.feel(0.42, 0.72).go(self.size.0.max(250.0) + 60.0);
-        self.h.feel(0.42, 0.68).go(self.size.1 + 32.0 + STATS);
+        self.w.feel(0.42, 0.72).go(self.size.0.max(if stats { 250.0 } else { 0.0 }) + 60.0);
+        self.h.feel(0.42, 0.68).go((self.size.1 + if words { 32.0 } else { 0.0 } + self.strip).max(DOT));
         self.side.feel(0.13, 1.0).go(0.0);
         self.voice.feel(0.7, 1.0).go(0.0);
         self.word.jump(1.0);
@@ -380,17 +404,17 @@ impl Hud {
         self.pen.shift(0.0, (1.0 - up) * 84.0);
         self.pen.around(cx, floor, s * (1.0 - z), s * (1.0 + z), 0.0);
         self.pen.fade = unit(up * 2.4);
-        self.pen.shadow(r, rad, 22.0, 0.34);
+        self.pen.shadow(r, rad, 22.0, 0.34 * self.back);
         // Your voice bends it: in at the mouth, along the edge, out at the other end.
         if !still && self.hist.iter().any(|v| *v > 0.01) { for (slow, far, a) in [(60.0, 34.0, 0.26), (36.0, 20.0, 0.5)] { let o = self.skin(r, rad, slow, far); self.pen.path(&o, p.c, a); } }
-        self.pen.round(r, rad, p.deep, 1.0);
+        self.pen.punch(r, rad, p.deep, self.back);
         self.pen.clip_round(r, rad);
         self.wave(&p, r, w);
         self.furniture(&p, r, lv);
         self.text(&p, r, cx, floor);
         self.numbers(&p, r, cx);
         self.pen.unclip();
-        self.pen.ring(r, rad, 1.0, p.text, 0.16);
+        self.pen.ring(r, rad, 1.0, p.text, 0.16 * unit(self.back * 3.0));
         self.pen.fade = 1.0;
         self.pen.unturn();
         self.pen.unturn();
@@ -414,7 +438,7 @@ impl Hud {
         let v = self.voice.x * unit((w - 90.0) / 120.0);
         if v < 0.01 { return; }
         let side = self.side.x;
-        let (l, e) = (lerp(26.0, 50.0, side), lerp(26.0, if self.pct.is_some() { 82.0 } else { 68.0 }, side));
+        let (l, e) = (lerp(26.0, 50.0, side), lerp(26.0, if self.trial.is_some() { 82.0 } else { 68.0 }, side));
         // The words need the room: it slides down to the edge and lies there until it's flat.
         let low = if matches!(self.phase, Phase::Said | Phase::Leaving) { 1.0 - self.voice.x } else { 0.0 };
         let (cy, hh) = (r.bottom() - lerp(28.0, 7.0, unit(low * 2.2)), lerp(46.0, 14.0, unit(low * 2.2)));
@@ -431,6 +455,8 @@ impl Hud {
             // Where a word left, there's a hole. All of it settles.
             dips.iter().fold(voice, |g, d| { let q = (u - d.0).abs() / d.1.max(0.001); let s = (since - d.2) / 1000.0; if q < 1.0 && s > 0.0 { g * (1.0 - 0.9 * (1.0 - q * q) * (s * 30.0).min(1.0)) } else { g } })
         };
+        // Old sound slips away at the edge instead of being cut.
+        if rec { self.pen.clip_fade(q.x + 2.0, q.x + 42.0); }
         let (a, b) = if rec { (head - 3.0 * HZ, head) } else { (self.a.x, self.b.x) };
         if self.scan < 0.999 {
             wave::draw(&self.pen, &self.env, q, a, b, &cold, amp);
@@ -440,8 +466,7 @@ impl Hud {
             self.pen.round(rect(q.x + q.w * self.scan - 1.0, q.y, 2.0, q.h), 1.0, p.text, v);
         } else { wave::draw(&self.pen, &self.env, q, a, b, &hot, amp); }
         if rec {
-            // Old sound slips under the edge instead of being cut.
-            self.pen.grad(rect(q.x - 1.0, r.y, 44.0, r.h), (q.x, 0.0), (q.x + 42.0, 0.0), &[(0.0, p.deep, 1.0), (1.0, p.deep, 0.0)]);
+            self.pen.unclip();
             let m = q.h * (0.1 + unit(self.lv) * 0.42);
             self.pen.round(rect(q.right() - 1.0, q.cy() - m, 3.0, m * 2.0), 1.5, p.text, v);
         }
@@ -455,8 +480,16 @@ impl Hud {
         let x = lerp(r.cx(), r.x + 28.0, unit((r.w - DOT) / 90.0));
         let beat = if self.phase == Phase::Scan && !calm() { ((self.t - self.scan0) as f32 * 14.0).sin() * 1.6 } else { 0.0 };
         if o > 0.01 { self.pen.disc(x, cy, 6.5 + lv * 6.0 + beat, p.c, o); }
-        let s = self.pct.map_or_else(|| format!("{:.1}", self.secs), |p| format!("{p}%"));
-        if self.side.x > 0.01 { self.pen.label(&s, face(16.0, 650).tnum(), Align::Right, r.right() - 22.0, cy, 0.0, p.text, self.side.x); }
+        let s = if let Some(Try::Size(p) | Try::Back(p)) = self.trial { format!("{p}%") } else { format!("{:.1}", self.secs) };
+        if self.side.x > 0.01 { let (f, x, o) = (face(16.0, 650).tnum(), r.right() - 22.0, self.side.x); self.rim(p, o, |pen, dx, dy, c, a| { pen.label(&s, f, Align::Right, x + dx, cy + dy, 0.0, c, a); }, p.text); }
+    }
+
+    /// Something written. The clearer the background, the more of a rim it gets in the bar's own colour:
+    /// what's behind it could be anything.
+    fn rim(&mut self, p: &Ink, a: f32, draw: impl Fn(&mut Pen, f32, f32, Rgb, f32), c: Rgb) {
+        let need = unit((0.9 - self.back) * 1.6);
+        if need > 0.0 { for (d, k) in [(2.4, 0.34), (1.2, 0.85)] { for i in 0..8 { let (s, q) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos(); draw(&mut self.pen, q * d, s * d, p.deep, k * need * a); } } }
+        draw(&mut self.pen, 0.0, 0.0, c, a);
     }
 
     fn text(&mut self, p: &Ink, r: Rect, cx: f32, floor: f32) {
@@ -468,11 +501,11 @@ impl Hud {
         self.pen.around(cx, r.cy(), g, g, 0.0);
         if self.words.is_empty() {
             let s = self.said.clone();
-            self.pen.label(&s, face(16.0, 600), Align::Mid, cx, r.cy(), 0.0, p.text, o);
+            self.rim(p, o, |pen, dx, dy, c, a| { pen.label(&s, face(16.0, 600), Align::Mid, cx + dx, r.cy() + dy, 0.0, c, a); }, p.text);
         } else {
             let (tw, th, fs) = self.size;
             // From the bar's own left edge: they ride along while it's still getting wider.
-            let (x0, y0) = (r.x + ((r.w - tw) * 0.5).max(30.0), floor - STATS - 14.0 - th);
+            let (x0, y0) = (r.x + ((r.w - tw) * 0.5).max(30.0), floor - self.strip - if self.strip > 0.0 { 14.0 } else { 16.0 } - th);
             let words = std::mem::take(&mut self.words);
             for w in &words {
                 let s = ((self.t - self.land) * 1000.0) as f32 - w.at;
@@ -482,7 +515,7 @@ impl Hud {
                 let from = (r.x + 26.0 + w.from.0 * (r.w - 52.0) - q.cx(), floor - 28.0 - q.cy());
                 self.pen.shift(from.0 * gx, from.1 * gy);
                 self.pen.around(q.cx(), q.cy(), sx, sy, 0.0);
-                self.pen.text(&w.s, words_face(fs).float(), q.x, q.y, 0.0, p.text, o);
+                self.rim(p, o, |pen, dx, dy, c, a| { pen.text(&w.s, words_face(fs).float(), q.x + dx, q.y + dy, 0.0, c, a); }, p.text);
                 self.pen.unturn();
                 self.pen.unturn();
             }
@@ -503,10 +536,11 @@ impl Hud {
         let total = wide.iter().map(|w| w.0 + 4.0 + w.1).sum::<f32>() + gap * 2.0;
         // Under the words' left edge; under the middle of them if they're the shorter ones.
         let mut x = if self.size.0 > total { r.x + ((r.w - self.size.0) * 0.5).max(30.0) } else { cx - total * 0.5 };
-        let cy = r.bottom() - 18.0 + (1.0 - unit(self.stat.x)) * 7.0;
+        let cy = if self.size.1 > 0.0 { r.bottom() - 18.0 } else { r.cy() } + (1.0 - unit(self.stat.x)) * 7.0;
         for ((v, u), (a, b)) in all.into_iter().zip(wide) {
-            self.pen.label(&format!("{:.0}", v * f64::from(unit(self.stat.x))), big, Align::Right, x + a, cy, 0.0, p.ci, o);
-            self.pen.label(u, small, Align::Left, x + a + 4.0, cy, 0.0, p.dim, o);
+            let n = format!("{:.0}", v * f64::from(unit(self.stat.x)));
+            self.rim(p, o, |pen, dx, dy, c, o| { pen.label(&n, big, Align::Right, x + a + dx, cy + dy, 0.0, c, o); }, p.ci);
+            self.rim(p, o, |pen, dx, dy, c, o| { pen.label(u, small, Align::Left, x + a + 4.0 + dx, cy + dy, 0.0, c, o); }, p.dim);
             x += a + 4.0 + b + gap;
         }
     }

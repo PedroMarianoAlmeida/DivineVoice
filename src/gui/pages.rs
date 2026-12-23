@@ -25,7 +25,7 @@ impl App {
         self.shift(pad, hh - y);
         let w = m.w - pad * 2.0;
         let h = match self.page {
-            Page::Output => self.output(w), Page::Files => self.files(w), Page::Audio => self.audio(w), Page::Perf => self.perf(w), Page::Bench => self.bench(w),
+            Page::Overlay => self.overlay(w), Page::Output => self.output(w), Page::Files => self.files(w), Page::Audio => self.audio(w), Page::Perf => self.perf(w), Page::Bench => self.bench(w),
             Page::Speed => self.speed(w), Page::History => self.history(w), Page::Advanced => self.advanced(w), Page::About => self.about(w), Page::Core | Page::Models => 0.0,
         };
         self.unshift();
@@ -81,16 +81,39 @@ impl App {
         }
         y += 14.0;
         self.rule(0.0, y, w);
-        y += 20.0;
-        self.head("While you talk", 0.0, y + 10.0);
-        self.switch(0.0, y + 48.0, s.cfg.overlay, "Show your voice over the taskbar", Act::Set("overlay", json!(!s.cfg.overlay)));
-        self.over("Size", 0.0, y + 76.0);
-        self.slider(8.0, y + 96.0, 300.0, "Size of the bar over the taskbar", "overlay_size", !s.cfg.overlay);
-        y += 144.0;
-        y += self.small("A bar on the main screen: your voice while you talk; the words, the time and the speed when you let go. Clicks go through it. It stays away while this window is in front, which shows the same thing bigger.", 0.0, y, w.min(620.0)) + 20.0;
-        self.rule(0.0, y, w);
         self.typing(0.0, y + 20.0, w)
     }
+    // ── the bar over the taskbar ──
+
+    fn overlay(&mut self, w: f32) -> f32 {
+        let s = self.snap.clone();
+        let c = &s.cfg;
+        let off = !c.overlay;
+        self.switch(0.0, 36.0, c.overlay, "Show it while you talk", Act::Set("overlay", json!(off)));
+        if !off { let bw = self.pen.wide("Show me", face(14.0, 650)) + 32.0; self.button(w - bw, 36.0, false, "Show me", Kind::Ghost, false, Act::Look); }
+        let mut y = 62.0;
+        y += self.small("Your voice in the middle of the main screen, over the taskbar. Clicks go through it and your cursor stays where it is. It stays away while this window is in front: that shows the same thing bigger.", 0.0, y, w.min(620.0)) + 20.0;
+        self.rule(0.0, y, w);
+        y += 20.0;
+        self.head("Look", 0.0, y + 10.0);
+        y += 34.0;
+        let half = (w - 32.0) * 0.5;
+        let long = (half - 96.0).min(300.0);
+        self.over("Size", 0.0, y);
+        self.slider(8.0, y + 20.0, long, "Size", "overlay_size", off);
+        self.over("Background", half + 32.0, y);
+        self.slider(half + 40.0, y + 20.0, long, "How solid the background is", "overlay_back", off);
+        self.small("Move it and the bar shows up over the taskbar.", 0.0, y + 62.0, half);
+        self.small("0% is no background at all: only your voice and the words.", half + 32.0, y + 62.0, half);
+        y += 104.0;
+        self.rule(0.0, y, w);
+        y += 20.0;
+        self.head("When you let go", 0.0, y + 10.0);
+        self.switch(0.0, y + 48.0, c.overlay_words, "The words", Act::Set("overlay_words", json!(!c.overlay_words)));
+        self.switch(0.0, y + 84.0, c.overlay_stats, "The time and the speed", Act::Set("overlay_stats", json!(!c.overlay_stats)));
+        y + 110.0 + self.small("Release to text, how many words, and how many a second the model makes at that pace. Of a long dictation you see the last two lines.", 0.0, y + 110.0, w.min(620.0))
+    }
+
     fn typing(&mut self, x: f32, y: f32, w: f32) -> f32 {
         self.head("Timing", x, y + 10.0);
         let y = y + 34.0;
