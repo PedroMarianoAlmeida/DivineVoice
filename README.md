@@ -22,10 +22,13 @@ Monitoring. If an updated build is not recognized, remove its old Input
 Monitoring and Accessibility entries, add the app from Applications again, and
 restart it.
 
-The macOS build uses the CPU and the system WebView. The Windows floating
-overlay, HID Type mode, fbdirector, and Start at login are not available on
-macOS. Paste restores previous clipboard text when available; other clipboard
-formats are not preserved. Models are downloaded separately.
+The macOS build uses the CPU and the system WebView. HID Type mode, fbdirector,
+and Start at login are not available on macOS. Paste restores previous
+clipboard text when available; other clipboard formats are not preserved.
+Models are downloaded separately.
+
+**Overlay: work in progress.** The floating overlay is not available on macOS
+yet. The Core window shows the live waveform and latest transcript instead.
 
 The release build is ad-hoc signed and is not notarized. macOS may block it
 when first opened. Replacing an ad-hoc signed build can require granting privacy
@@ -57,12 +60,13 @@ you:   [holds Ctrl+Space] "deploy it to staging and page me if it catches fire" 
 > **Cave edition:** Finger hold key. Mouth make words. Finger let go. Words appear.
 > No cloud see words. CPU already awake. GPU want fight? Race. Loser go home.
 
-<p align="center"><picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/core.png">
-  <img src="docs/core.webp" width="820" alt="Core, moving: hold the key and your voice fills the window, let go and the words climb out of it, switch models and the room changes color">
-</picture></p>
+<p align="center">
+  <img src="docs/macos-recording.webp" width="820" alt="DivineVoice on macOS recording with Parakeet Ultra">
+</p>
 
-<p align="center"><img src="docs/overlay.png" width="820" alt="The overlay in its three styles, Flow, Blocks and Orb: your voice while you talk on the left, the words with the time and the speed on the right"></p>
+<p align="center">
+  <img src="docs/macos-model.webp" width="820" alt="DivineVoice on macOS with Parakeet Unified selected">
+</p>
 
 ## Get it
 
@@ -107,10 +111,6 @@ CPU only on Linux for now. Details in [Build ▸ Linux](#linux).
   survives Parsec and hardware KVMs.
 - **Filters:** takes out the *uh*, the *the the* and whatever words you list, before it's typed.
   Plain rules, no AI, microseconds. Knows that *um* is a word in Portuguese. One switch and it's off (Linux and macOS: in `config.toml`).
-- **A bar over the taskbar** while you talk: your voice, live, then the words climbing out of
-  it, with the time it took and the speed. Clicks go through it, it never takes the keyboard.
-  Three styles (**Flow**, **Blocks**, **Orb**), any color, any size, as see-through as you like:
-  the **Overlay** page.
 - **A real window.** Direct2D and Rust, no WebView2. Draws nothing while you're
   not looking at it. Works from the keyboard alone, talks to screen readers,
   keeps still if you turned animations off in Windows.
@@ -178,13 +178,6 @@ filter_sounds   = true          # uh, uhm, erm; um and er only in English
 filter_stutters = true          # the the, I I
 filter_padding  = false         # you know, I mean, like: only between commas
 filter_words    = []            # your own, ["basically"]
-overlay         = true          # the bar over the taskbar while you talk (Windows)
-overlay_style   = "flow"        # flow | blocks | orb
-# overlay_color = "#ff005d"     # leave it out and it follows the theme
-overlay_size    = 100           # how big, 60 to 200 percent
-overlay_back    = 100           # how solid its background is, 0 to 100 percent
-overlay_words   = true          # show the words when you let go
-overlay_stats   = true          # and the time, the count, the speed
 history         = false         # keep recent transcripts (opt-in)
 log_level       = "info"        # "debug" also logs what you said
 files_model     = "active"      # Files tab: "active" = same as dictation, or a model id
@@ -255,8 +248,7 @@ cargo test --no-default-features
 
 ## Known limits
 
-- Keyboard hotkeys only (no mouse buttons yet). The macOS build uses CPU only and
-  does not include the Windows overlay.
+- Keyboard hotkeys only (no mouse buttons yet). The macOS build uses CPU only.
 - CUDA is untested on real hardware (ours has a driver too old). DirectML on AMD /
   Intel GPUs is untested. Reports welcome.
 - Type mode is US-QWERTY ASCII. Paste restores text clipboards only.
