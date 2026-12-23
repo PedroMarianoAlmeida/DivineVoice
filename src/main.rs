@@ -93,6 +93,8 @@ mod ipc;
 mod keymap;
 mod models;
 mod perf;
+#[cfg(target_os = "macos")]
+mod permissions_macos;
 mod race;
 mod sandbox;
 mod state;
@@ -197,6 +199,9 @@ fn daemon(show_settings: bool) -> Result<()> {
     hotkey::set_binding(cfg.hotkey, cfg.hotkey_mode == HotkeyMode::Toggle);
     hotkey::on_learned(ipc::on_learned);
     let state = Arc::new(State::new(cfg));
+
+    #[cfg(target_os = "macos")]
+    permissions_macos::request();
 
     let (cmd_tx,  cmd_rx)  = unbounded();
     let (clip_tx, clip_rx) = unbounded::<perf::Clip>();

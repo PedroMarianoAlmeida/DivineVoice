@@ -75,6 +75,12 @@ pub enum UserEvent {
     Drop(Vec<std::path::PathBuf>),
     /// Mic loudness 0..1, 20 Hz while recording. Only a visible window hears it.
     Level(f32),
+    /// Body, vowels, and sibilants from the live recording: the WebView draws
+    /// these around the Core microphone just as the native Windows UI does.
+    Bands(Vec<crate::dsp::Band>),
+    /// The completed voice shape is useful after release, while the transcript
+    /// is on its way to the cursor.
+    Heard(String, Arc<Vec<crate::dsp::Band>>),
 }
 
 static PROXY: OnceLock<Mutex<EventLoopProxy<UserEvent>>> = OnceLock::new();
@@ -103,9 +109,16 @@ pub fn push_state() { post(UserEvent::Refresh) }
 /// is worth skipping the JSON for, and a hidden window drops it unsent.
 pub fn level(v: f32) { post(UserEvent::Level(v)) }
 
-/// The native window draws these (src/gui); the page has nowhere to put them.
-pub fn bands(_: &[crate::dsp::Band]) {}
-pub fn heard(_: &str, _: &std::sync::Arc<Vec<crate::dsp::Band>>) {}
+/// The real three-band voice shape, in 10 ms slices.
+pub fn bands(b: &[crate::dsp::Band]) {
+    if !b.is_empty() { post(UserEvent::Bands(b.to_vec())); }
+}
+
+/// Keep the completed shape around briefly while the Core page presents the
+/// result. The transcript itself remains in Rust's normal history flow.
+pub fn heard(text: &str, wave: &std::sync::Arc<Vec<crate::dsp::Band>>) {
+    post(UserEvent::Heard(text.into(), Arc::clone(wave)));
+}
 
 struct Settings { window: Window, view: WebView }
 
@@ -162,7 +175,12 @@ pub fn run(state: Arc<State>, open_at_start: bool) -> Result<()> {
                 // never swallow your dictation.)
                 Some(Chrome::Hide) => {
                     state.disarm_bench();
-                    if let Some(s) = &settings { s.window.set_visible(false); }
+                    if let Some(s) = &settings {
+                        #[cfg(target_os = "macos")]
+                        s.window.set_minimized(true);
+                        #[cfg(not(target_os = "macos"))]
+                        s.window.set_visible(false);
+                    }
                 }
                 // Close = to tray too, but the WebView2 process goes with it.
                 Some(Chrome::Close) => {
@@ -200,6 +218,16 @@ pub fn run(state: Arc<State>, open_at_start: bool) -> Result<()> {
                     s.send(&format!(r#"{{"ev":"level","data":{v:.3}}}"#));
                 }
             }
+            Event::UserEvent(UserEvent::Bands(bands)) => {
+                if let Some(s) = settings.as_ref().filter(|s| s.window.is_visible()) {
+                    s.send(&ipc::envelope("bands", &bands));
+                }
+            }
+            Event::UserEvent(UserEvent::Heard(text, wave)) => {
+                if let Some(s) = settings.as_ref().filter(|s| s.window.is_visible()) {
+                    s.send(&ipc::envelope("heard", &serde_json::json!({ "text": text, "wave": wave.as_slice() })));
+                }
+            }
 
             Event::UserEvent(UserEvent::Refresh) => {
                 if let Some(s) = &settings { s.send(&ipc::envelope("state", &ipc::snapshot(&state, false))); }
@@ -213,6 +241,9 @@ pub fn run(state: Arc<State>, open_at_start: bool) -> Result<()> {
             }
 
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
+                // AppKit's native minimize button does not use our IPC path.
+                #[cfg(target_os = "macos")]
+                if settings.as_ref().is_some_and(|s| s.window.is_minimized()) { state.disarm_bench(); }
                 let now = (state.mode(), state.bus_connected.load(std::sync::atomic::Ordering::Acquire));
                 if now != shown {
                     shown = now;
@@ -242,8 +273,8 @@ pub fn run(state: Arc<State>, open_at_start: bool) -> Result<()> {
 
 fn hotkey_learn_abort() { crate::hotkey::cancel_learn() }
 
-/// Fixed window size, in logical px. Not resizable, not maximisable. A tall
-/// page scrolls inside itself; the crown, the rail and the bar never move.
+/// Initial window size, in logical pixels. macOS may resize the window; the
+/// other WebView shells keep their existing fixed size.
 pub const WIN_W: f64 = 1200.0;
 pub const WIN_H: f64 = 780.0;
 
@@ -271,18 +302,22 @@ fn build_settings(
     use tao::platform::windows::WindowBuilderExtWindows;
     #[cfg(target_os = "macos")]
     use tao::platform::macos::WindowBuilderExtMacOS;
-    // Frameless, fixed, no maximise. The titlebar is ours (ui/index.html);
-    // the native shadow stays so it doesn't look like a sticker on the desktop.
+    // macOS uses its real titlebar and window buttons. Other WebView shells
+    // retain the existing custom chrome.
     let window = WindowBuilder::new()
         .with_title(APP)
         .with_inner_size(tao::dpi::LogicalSize::new(WIN_W, WIN_H))
-        .with_resizable(false)
-        .with_maximizable(false)
-        .with_decorations(false);
+        .with_resizable(cfg!(target_os = "macos"))
+        .with_maximizable(cfg!(target_os = "macos"))
+        .with_decorations(cfg!(target_os = "macos"));
     #[cfg(target_os = "windows")]
     let window = window.with_undecorated_shadow(true);
     #[cfg(target_os = "macos")]
-    let window = window.with_has_shadow(true);
+    let window = window.with_min_inner_size(tao::dpi::LogicalSize::new(1100.0, 700.0))
+        .with_has_shadow(true)
+        .with_titlebar_transparent(true)
+        .with_title_hidden(true)
+        .with_fullsize_content_view(true);
     let window = window
         .with_theme(Some(Theme::Dark))
         .with_background_color((28, 26, 27, 255)) // impulse-doom's chocolate: no black flash

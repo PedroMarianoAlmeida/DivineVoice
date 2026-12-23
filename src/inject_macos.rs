@@ -32,7 +32,7 @@ pub fn run(state: &State, texts: &Receiver<Transcript>) -> Result<()> {
             InjectMode::Paste => paste(&transcript.text, false, settle),
             InjectMode::PastePlain => paste(&transcript.text, true, settle),
             InjectMode::Unicode => unicode(&transcript.text, delay),
-            InjectMode::Type => bail!("Type mode is only available on Windows"),
+            InjectMode::Type => Err(anyhow!("Type mode is only available on Windows")),
         };
         let delivered = result.map(|at| (at, mode.short().to_owned())).or_else(|error| {
             warn!("{}: {error:#}; falling back to Unicode", mode.short());
@@ -55,10 +55,10 @@ fn paste(text: &str, plain: bool, settle_ms: u64) -> Result<Instant> {
     }
     let saved = clipboard_swap(text)?;
     nap(15);
-    send_paste(plain)?;
-    let delivered = Instant::now();
-    nap(settle_ms);
+    let result = send_paste(plain).map(|()| Instant::now());
+    if result.is_ok() { nap(settle_ms); }
     if let Some(old) = saved { clipboard_restore(&old); }
+    let delivered = result?;
     info!("macOS {} {} chars", if plain { "paste-plain" } else { "paste" }, text.chars().count());
     Ok(delivered)
 }

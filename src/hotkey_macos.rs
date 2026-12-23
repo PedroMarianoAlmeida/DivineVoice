@@ -81,7 +81,18 @@ pub fn run(state: &State, tx: Sender<Cmd>) -> Result<()> {
 }
 
 fn handle_event(event_type: CGEventType, event: &CGEvent) -> CallbackResult {
-    if LEARNING.load(Ordering::Acquire) { return CallbackResult::Keep; }
+    if LEARNING.load(Ordering::Acquire) {
+        if !matches!(event_type, CGEventType::KeyDown) { return CallbackResult::Keep; }
+        let Some(vk) = mac_key_to_windows(event.get_integer_value_field(KEYCODE_FIELD) as u16) else {
+            return CallbackResult::Keep;
+        };
+        if vk == 0x1B { cancel_learn(); return CallbackResult::Drop; }
+        let binding = Binding { mods: binding_modifiers(event.get_flags()), vk };
+        if LEARNING.swap(false, Ordering::AcqRel) {
+            if let Some(callback) = LEARN_CB.get() { callback(Learned::Got(binding)); }
+        }
+        return CallbackResult::Drop;
+    }
     let Some(vk) = mac_key_to_windows(event.get_integer_value_field(KEYCODE_FIELD) as u16) else {
         return CallbackResult::Keep;
     };
@@ -113,6 +124,15 @@ fn send(command: Cmd) {
     }
 }
 
+fn binding_modifiers(flags: CGEventFlags) -> u8 {
+    let mut mods = 0;
+    if flags.contains(CGEventFlags::CGEventFlagControl) { mods |= CTRL; }
+    if flags.contains(CGEventFlags::CGEventFlagShift) { mods |= SHIFT; }
+    if flags.contains(CGEventFlags::CGEventFlagAlternate) { mods |= ALT; }
+    if flags.contains(CGEventFlags::CGEventFlagCommand) { mods |= WIN; }
+    mods
+}
+
 fn modifiers_match(want: u8, flags: CGEventFlags) -> bool {
     let has = |bit, flag| want & bit == 0 || flags.contains(flag);
     has(CTRL, CGEventFlags::CGEventFlagControl)
@@ -134,6 +154,12 @@ fn mac_key_to_windows(key: u16) -> Option<u16> {
     ];
     letter.iter().find_map(|&(mac, ascii)| (key == mac).then_some(ascii as u16)).or_else(|| match key {
         0x31 => Some(0x20), 0x35 => Some(0x1B), 0x24 => Some(0x0D), 0x30 => Some(0x09),
+        0x12 => Some(0x31), 0x13 => Some(0x32), 0x14 => Some(0x33), 0x15 => Some(0x34),
+        0x17 => Some(0x35), 0x16 => Some(0x36), 0x1A => Some(0x37), 0x1C => Some(0x38),
+        0x19 => Some(0x39), 0x1D => Some(0x30),
+        0x7A => Some(0x70), 0x78 => Some(0x71), 0x63 => Some(0x72), 0x76 => Some(0x73),
+        0x60 => Some(0x74), 0x61 => Some(0x75), 0x62 => Some(0x76), 0x64 => Some(0x77),
+        0x65 => Some(0x78), 0x6D => Some(0x79), 0x67 => Some(0x7A), 0x6F => Some(0x7B),
         0x7B => Some(0x25), 0x7C => Some(0x27), 0x7D => Some(0x28), 0x7E => Some(0x26),
         _ => None,
     })
@@ -147,9 +173,18 @@ mod tests {
     fn maps_the_default_hotkey() { assert_eq!(mac_key_to_windows(0x31), Some(0x20)); }
 
     #[test]
+    fn maps_learning_modifiers() {
+        let flags = CGEventFlags::CGEventFlagCommand | CGEventFlags::CGEventFlagShift;
+        assert_eq!(binding_modifiers(flags), WIN | SHIFT);
+        assert_eq!(binding_modifiers(CGEventFlags::empty()), 0);
+    }
+
+    #[test]
     fn maps_letters_and_navigation_keys() {
         assert_eq!(mac_key_to_windows(0x00), Some(u16::from(b'A')));
         assert_eq!(mac_key_to_windows(0x7B), Some(0x25));
+        assert_eq!(mac_key_to_windows(0x12), Some(0x31));
+        assert_eq!(mac_key_to_windows(0x7A), Some(0x70));
         assert_eq!(mac_key_to_windows(0x55), None);
     }
 }
