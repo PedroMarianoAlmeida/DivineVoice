@@ -540,10 +540,22 @@ function viewAudio() {
 function viewHistory() {
   const c = cfg();
   const items = S.snap.history;
+  const wave = (packed) => {
+    const values = String(packed || '').match(/[0-9a-f]{2}/gi)?.map((x) => parseInt(x, 16) / 255) || [];
+    if (values.length < 3) return '';
+    const frames = Math.floor(values.length / 3), w = 132, h = 28;
+    const bars = Array.from({ length: frames }, (_, i) => {
+      const [body, vowel, sibilant] = values.slice(i * 3, i * 3 + 3);
+      const energy = Math.min(1, body * .40 + vowel * .35 + sibilant * .50);
+      const x = (i + .5) * w / frames, bh = Math.max(1.5, energy * (h - 4));
+      return `<path d="M${x.toFixed(1)} ${(h - bh) / 2}v${bh.toFixed(1)}"/>`;
+    }).join('');
+    return `<svg class="h-wave" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="voice shape">${bars}</svg>`;
+  };
   const list = items.length
     ? `<div class="hist fill">${items.map((e) => `<div class="h-item ${S.freshHist === e.id ? 'new' : ''}">
         <div class="h-when">${clock(e.id)}<br>${day(e.id)} · ${ago(e.id)}</div>
-        <div><div class="h-text">${esc(e.text)}</div>
+        <div>${wave(e.wave)}<div class="h-text">${esc(e.text)}</div>
           <div class="h-meta">${(e.audio_ms / 1000).toFixed(1)}s audio → ${e.asr_ms} ms</div></div>
         <div class="h-acts">
           <button class="btn ghost" title="Copy" data-act="copy" data-id="${e.id}">${I.copy}</button>

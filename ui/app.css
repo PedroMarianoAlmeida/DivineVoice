@@ -690,6 +690,8 @@ body.recording .keys.big kbd, .keys.big kbd.dn {
 .h-when { font: 600 11.5px/1.5 var(--km); color: var(--dim); }
 .h-text { font: 13.5px/1.55 var(--jb); user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }
 .h-meta { margin-top: 4px; font: 11px var(--km); color: var(--dim); }
+.h-wave { display: block; width: 132px; height: 24px; margin: -3px 0 5px; color: var(--acc); opacity: .88; }
+.h-wave path { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 .h-acts { display: flex; gap: 2px; opacity: .35; transition: opacity .15s; }
 .h-item:hover .h-acts { opacity: 1; }
 .h-acts .btn { width: 34px; height: 32px; padding: 0; }
