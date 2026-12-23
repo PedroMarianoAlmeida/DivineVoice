@@ -403,18 +403,34 @@ function viewFilters() {
 // at both cover and rail sizes.
 function modelArt(id) {
   let shapes;
+  const n = Math.max(1, Math.min(60, parseInt(S.snap.models.find((m) => m.id === id)?.langs, 10) || 1));
   if (id === 'parakeet-ultra') {
-    shapes = Array.from({ length: 25 }, (_, i) => {
-      const k = i / 24, bow = Math.sin(Math.PI * k);
+    shapes = Array.from({ length: n }, (_, i) => {
+      const k = i / Math.max(1, n - 1), bow = Math.sin(Math.PI * k);
       const a = (0.985 + 0.53 * k) * 180, len = 74 + 36 * bow + (i % 2 ? 7 : 0), w = 6.2 + 2 * bow;
       return `<g transform="translate(105 105) rotate(${a})"><path d="M5 0 C${len*.4} ${-w*.5} ${len*.7} ${-w*1.25} ${len-w*.7} ${-w} A${w} ${w} 0 0 1 ${len-w*.7} ${w} C${len*.7} ${w*1.25} ${len*.4} ${w*.5} 5 0Z" fill="${i % 2 ? 'var(--g1)' : 'var(--acc)'}"/><ellipse cx="${len-w*.8}" cy="0" rx="${w*.62}" ry="${w*.5}" fill="var(--wine)"/><circle cx="${len-w*.68}" r="${w*.24}" fill="var(--fg)" opacity=".6"/></g>`;
     }).join('');
   } else if (id === 'cohere-transcribe') {
-    shapes = Array.from({ length: 12 }, (_, i) => `<circle cx="50" cy="${98-(52-i*4)}" r="${52-i*4}" fill="${i%2 ? 'var(--wine)' : 'var(--g1)'}"/>`).join('');
+    shapes = Array.from({ length: n }, (_, i) => { const r = 52 * (1 - i / (n + .6)); return `<circle cx="50" cy="${98-r}" r="${r}" fill="${i%2 ? 'var(--wine)' : 'var(--io-cat-5, var(--g1))'}"/>`; }).join('');
   } else if (id === 'parakeet-v3') {
-    shapes = Array.from({ length: 25 }, (_, i) => `<path d="M50 40 Q42 8 50 5 Q58 8 50 40" transform="rotate(${i*360/25} 50 50)" fill="${i%2 ? 'var(--g1)' : 'var(--acc)'}"/>`).join('') + '<circle cx="50" cy="50" r="6" fill="var(--fg)"/>';
+    shapes = Array.from({ length: n }, (_, i) => `<path d="M50 40 Q39.6 18.3 50 6 Q60.4 18.3 50 40Z" transform="rotate(${i*360/n} 50 50)" fill="${i%2 ? 'var(--io-cat-8, var(--g1))' : 'var(--io-cat-4, var(--acc))'}"/>`).join('') + '<circle cx="50" cy="50" r="5.5" fill="var(--fg)"/>';
+  } else if (id === 'parakeet-unified' || id === 'parakeet-unified-int8') {
+    const feather = '<path d="M10 98 C12 62 30 20 90 4 C96 50 66 86 20 86Z" fill="var(--io-cat-10, var(--acc))"/><path d="M10 98 C26 66 50 36 90 4 C96 50 66 86 20 86Z" fill="var(--io-cat-7, var(--g1))"/><path d="M8 102 C26 66 50 36 90 4" fill="none" stroke="var(--fg)" stroke-width="1.4"/>';
+    if (id === 'parakeet-unified-int8') {
+      // The native int8 cover samples the same feather into a 16×16 grid.
+      const poly = [], bez = (a,b,c,d,t) => (1-t)**3*a + 3*(1-t)**2*t*b + 3*(1-t)*t*t*c + t**3*d;
+      for (let i=0;i<=40;i++) { const t=i/40; poly.push([bez(.1,.12,.3,.9,t),bez(.98,.62,.2,.04,t)]); }
+      for (let i=0;i<=40;i++) { const t=i/40; poly.push([bez(.9,.96,.66,.2,t),bez(.04,.5,.86,.86,t)]); }
+      const inside = (x,y) => { let yes=false; for (let i=0,j=poly.length-1;i<poly.length;j=i++) { const a=poly[i], b=poly[j]; if ((a[1]>y)!==(b[1]>y) && x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0]) yes=!yes; } return yes; };
+      shapes = Array.from({length:256}, (_,i) => { const x=i%16,y=Math.floor(i/16); return inside((x+.5)/16,(y+.5)/16) ? `<rect x="${x*6.25}" y="${y*6.25}" width="5.625" height="5.625" fill="${x+y>16 ? 'var(--io-cat-7, var(--g1))' : 'var(--io-cat-10, var(--acc))'}"/>` : ''; }).join('');
+    } else shapes = feather;
+  } else if (id === 'nemotron-3.5' || id === 'nemotron-en') {
+    // A pair of quarter turns is shared by the native bundle and ribbon.
+    const bend = (d) => { const r=23.5; return `M-70 ${50+r+d} L${50-r} ${50+r+d} A${r+d} ${r+d} 0 0 0 ${50+d} 50 A${r-d} ${r-d} 0 0 1 ${50+r} ${50-r+d} L170 ${50-r+d}`; };
+    shapes = id === 'nemotron-en' ? `<path d="${bend(0)}" fill="none" stroke="var(--io-cat-3, var(--acc))" stroke-width="40"/><path d="${bend(0)}" fill="none" stroke="var(--io-cat-6, var(--g1))" stroke-width="2.8"/>` : Array.from({length:n},(_,i) => `<path d="${bend((i/Math.max(1,n-1)-.5)*43)}" fill="none" stroke="${i<n/2 ? 'var(--io-cat-2, var(--acc))' : 'var(--io-cat-6, var(--g1))'}" stroke-width=".66"/>`).join('');
   } else {
-    shapes = '<path d="M10 96 C12 58 30 20 90 4 C96 50 66 86 20 86 Z" fill="var(--acc)"/><path d="M8 100 C26 66 50 36 90 4" fill="none" stroke="var(--g1)" stroke-width="3"/>';
+    // Custom folders use the native seven-finger hand mark.
+    shapes = Array.from({length:7}, (_,i) => { const k=i/6, h=24+62*Math.sin(Math.PI*(.12+.76*k)); return `<rect x="${13+k*67}" y="${96-h}" width="7.5" height="${h}" rx="4" fill="${i%2 ? 'var(--g1)' : 'var(--acc)'}"/><circle cx="${16.75+k*67}" cy="${99.75-h}" r="1.8" fill="var(--fg)"/>`; }).join('');
   }
   return `<svg class="model-art" viewBox="0 0 100 100" aria-hidden="true">${shapes}</svg>`;
 }

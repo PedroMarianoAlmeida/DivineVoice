@@ -55,10 +55,10 @@ fn paste(text: &str, plain: bool, settle_ms: u64) -> Result<Instant> {
     }
     let saved = clipboard_swap(text)?;
     nap(15);
-    send_paste(plain)?;
-    let delivered = Instant::now();
-    nap(settle_ms);
+    let result = send_paste(plain).map(|()| Instant::now());
+    if result.is_ok() { nap(settle_ms); }
     if let Some(old) = saved { clipboard_restore(&old); }
+    let delivered = result?;
     info!("macOS {} {} chars", if plain { "paste-plain" } else { "paste" }, text.chars().count());
     Ok(delivered)
 }
