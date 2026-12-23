@@ -25,8 +25,9 @@ use super::draw::{face, rect, Align, Face, Path, Pen, Rect};
 use super::look::{self, Ink, Look};
 use super::spring::{calm, lerp, unit, Spring};
 use super::talk::{climb, pieces, Word};
-use super::tint::{mix, Rgb};
+use super::tint::{self, mix, Rgb};
 use super::wave::{self, HZ};
+use crate::config::OverlayStyle;
 use crate::dsp::Band;
 use crate::sandbox;
 use crate::state::{Mode, State};
@@ -41,6 +42,10 @@ const GAP: f32 = 22.0;
 /// The bar closed (a dot), and open.
 const DOT: f32 = 54.0;
 const OPEN: f32 = 380.0;
+/// Blocks shut is a line this thick. The Orb open is this wide, and a ring lives this long.
+const LINE_H: f32 = 4.0;
+const ORB: f32 = 128.0;
+const RING: f64 = 0.85;
 /// How wide a line of words gets, and how many there are at most.
 const LINE: f32 = 660.0;
 const ROWS: f32 = 2.0;
@@ -52,14 +57,20 @@ enum Phase { Gone, Rec, Scan, Said, Note, Demo, Leaving }
 
 /// What somebody is trying out on the Overlay page.
 #[derive(Clone, Copy, PartialEq)]
-enum Try { Size(u32), Back(u32), Words }
+enum Try { Size(u32), Back(u32), Color(Option<Rgb>), Words }
 static TRY: Mutex<Option<Try>> = Mutex::new(None);
 /// A setting of ours just changed, or is being dragged and isn't saved yet. Any other name: show the whole thing once.
 pub fn try_on(key: &str, v: u32) { *TRY.lock() = Some(match key { "overlay_size" => Try::Size(v), "overlay_back" => Try::Back(v), _ => Try::Words }); }
+/// A colour that isn't saved yet; None: the one that just was.
+pub fn try_color(c: Option<Rgb>) { *TRY.lock() = Some(Try::Color(c)); }
 
 pub struct Hud {
     hwnd: HWND, home: HWND, pen: Pen, state: Arc<State>, ink: Ink, px: (u32, u32, u32),
-    phase: Phase, mode: Mode, hz: u32,
+    phase: Phase, mode: Mode, hz: u32, style: OverlayStyle,
+    /// "Show me": how much of a sentence nobody said is still to come, and when its words land.
+    show: Option<f64>,
+    /// The Orb's rings: when each was let go, and how hard.
+    rings: Vec<(f64, f32)>, slow: f32,
     t0: Instant, last: Instant, t: f64,
     up: Spring, w: Spring, h: Spring, a: Spring, b: Spring,
     /// The dot and the seconds. The wave. The words.
@@ -109,7 +120,7 @@ impl Hud {
         let now = Instant::now();
         let look = Look::new(look::theme("default"));
         let mut me = Hud {
-            hwnd, home, pen, ink: look.inks[0], state, px, phase: Phase::Gone, mode: Mode::Idle, hz: 60, t0: now, last: now, t: 0.0,
+            hwnd, home, pen, ink: look.inks[0], state, px, phase: Phase::Gone, mode: Mode::Idle, hz: 60, style: OverlayStyle::Flow, show: None, rings: vec![], slow: 0.0, t0: now, last: now, t: 0.0,
             up: sp(0.0, 0.42, 0.62), w: sp(DOT, 0.46, 0.68), h: sp(DOT, 0.4, 0.72), a: sp(0.0, 0.34, 1.0), b: sp(1.0, 0.34, 1.0),
             side: sp(0.0, 0.3, 1.0), voice: sp(0.0, 0.4, 1.0), word: sp(0.0, 0.2, 1.0), stat: sp(0.0, 0.55, 1.0), stats: None, trial: None, back: 1.0, strip: STATS,
             level: 0.0, lv: 0.0, quick: 0.0, hist: [0.0; 64], tick: 0.0, env: vec![], head: 0.0, since: 0.0, secs: 0.0, scan: 1.0, scan0: 0.0, scan_s: 0.2,
@@ -127,6 +138,7 @@ impl Hud {
             News::Level(v) => self.level = *v,
             News::Bands(b) if self.phase == Phase::Rec => self.env.extend_from_slice(b),
             // You may be talking again already: then those words are old news.
+            News::Heard(..) if self.show.is_some() => {}
             News::Heard(s, w) if self.phase == Phase::Scan || (self.phase == Phase::Rec && self.state.mode() != Mode::Recording) => self.heard(s, w),
             // It's delivered and the books are closed.
             News::Push(ev, _) if ev == "perf" && self.phase == Phase::Said && self.stats.is_none() && self.strip > 0.0 => if let Some(e) = self.state.perf.list().first() {
@@ -159,21 +171,22 @@ impl Hud {
     /// Somebody is dragging the slider: this is what it would look like.
     fn demo(&mut self, t: Try) {
         self.trial = Some(t);
-        if self.phase != Phase::Demo || t == Try::Words {
+        if t == Try::Words {
+            // The whole thing, from the top, with a sentence we made up.
+            self.ready();
+            self.listen();
+            self.show = Some(f64::MAX);
+            return;
+        }
+        if self.phase != Phase::Demo {
             self.ready();
             if self.env.is_empty() { self.env = self.state.history.list().first().map(|e| crate::dsp::unpack(&e.wave)).unwrap_or_default(); }
             self.a.jump(0.0);
             self.b.jump(self.env.len().max(2) as f32 - 1.0);
             self.scan = 1.0;
             self.phase = Phase::Demo;
-            self.show();
-            if t == Try::Words {
-                self.land("This is where the words land.");
-                let last = self.state.perf.list().into_iter().next();
-                if self.strip > 0.0 { self.stats = Some(last.map_or([175.0, 6.0, 52.0], |e| three(&e))); self.stat.go(1.0); }
-                return;
-            }
-        } else { if let Try::Back(b) = t { self.back = b as f32 / 100.0; } self.place(); }
+            self.appear();
+        } else { self.dress(); self.place(); }
         self.leave_at = Some(self.clock() + 1.6);
     }
 
@@ -184,21 +197,49 @@ impl Hud {
         if front || self.state.bench.lock().armed { if self.phase != Phase::Gone { self.leave(); } return; }
         self.trial = None;
         self.ready();
+        self.listen();
+    }
+    fn listen(&mut self) {
         self.phase = Phase::Rec;
         (self.since, self.head, self.scan, self.secs) = (self.t, 0.0, 1.0, 0.0);
         self.env = Vec::with_capacity(2048);
-        self.show();
+        self.appear();
+    }
+
+    /// Whose colours, how solid, and which of the three.
+    fn dress(&mut self) {
+        let c = self.state.cfg.read();
+        let t = look::theme(&c.theme);
+        let own = if let Some(Try::Color(Some(c))) = self.trial { Some(c) } else { c.overlay_color.as_deref().and_then(tint::hex) };
+        self.ink = own.map_or_else(|| *Look::new(t).ink(crate::models::which(&c.model_dir).map_or(super::snap::CUSTOM, |s| s.id)), |c| Ink::dye(t, c));
+        self.back = if let Some(Try::Back(b)) = self.trial { b } else { c.overlay_back } as f32 / 100.0;
+        self.style = c.overlay_style;
+    }
+
+    /// Closed, and open after `secs` of talking.
+    fn shut(&self) -> (f32, f32) { match self.style { OverlayStyle::Flow => (DOT, DOT), OverlayStyle::Blocks => (16.0, LINE_H), OverlayStyle::Orb => (26.0, 26.0) } }
+    fn open(&self, secs: f32) -> (f32, f32) {
+        let more = 130.0 * (1.0 - (-secs / 9.0).exp());
+        match self.style { OverlayStyle::Flow => (OPEN + more, 60.0), OverlayStyle::Blocks => (OPEN + 8.0 + more, 64.0), OverlayStyle::Orb => (ORB, ORB) }
+    }
+    /// Blocks don't bounce.
+    fn grow(&mut self, w: f32, h: f32, how: (f32, f32)) {
+        let (r, d) = if self.style == OverlayStyle::Blocks { (0.17, 1.0) } else { how };
+        self.w.feel(r, d).go(w);
+        self.h.feel(r, d).go(h);
     }
 
     /// Whatever it was doing, it's an empty bar on its way up now.
     fn ready(&mut self) {
-        let (theme, id) = { let c = self.state.cfg.read(); (c.theme.clone(), crate::models::which(&c.model_dir).map_or(super::snap::CUSTOM, |s| s.id)) };
-        self.ink = *Look::new(look::theme(&theme)).ink(id);
-        self.back = if let Some(Try::Back(b)) = self.trial { b } else { self.state.cfg.read().overlay_back } as f32 / 100.0;
+        let was = self.style;
+        self.dress();
         self.t = self.clock();
-        if self.phase == Phase::Gone {
+        self.show = None;
+        if self.phase == Phase::Gone || was != self.style {
             self.last = Instant::now();
-            for (s, x) in [(&mut self.up, 0.0), (&mut self.w, DOT), (&mut self.h, DOT), (&mut self.side, 0.0), (&mut self.voice, 0.0)] { s.jump(x); }
+            self.rings.clear();
+            let (w, h) = self.shut();
+            for (s, x) in [(&mut self.up, 0.0), (&mut self.w, w), (&mut self.h, h), (&mut self.side, 0.0), (&mut self.voice, 0.0)] { s.jump(x); }
             self.hist = [0.0; 64];
             self.lv = 0.0;
         }
@@ -208,13 +249,13 @@ impl Hud {
         self.words.clear();
         self.dips.clear();
         self.word.jump(0.0);
-        self.up.feel(0.42, 0.62).go(1.0);
-        self.h.go(60.0);
+        self.up.feel(if self.style == OverlayStyle::Blocks { 0.12 } else { 0.42 }, if self.style == OverlayStyle::Blocks { 1.0 } else { 0.62 }).go(1.0);
+        if self.style == OverlayStyle::Flow { self.h.go(60.0); }
         self.side.feel(0.3, 1.0);
         self.voice.feel(0.4, 1.0).go(1.0);
     }
 
-    fn show(&mut self) {
+    fn appear(&mut self) {
         self.place();
         // SAFETY: own window. Shown without waking it, on top of whatever claimed the top since last time.
         unsafe { let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE); }
@@ -256,9 +297,11 @@ impl Hud {
         self.a.go(0.0);
         self.b.go(self.env.len().max(2) as f32 - 1.0);
         // Let go of the key and it flinches.
-        self.w.go(330.0);
-        self.h.go(DOT);
-        if !calm() { self.h.v = -260.0; }
+        match self.style {
+            OverlayStyle::Flow => { self.w.go(330.0); self.h.go(DOT); if !calm() { self.h.v = -260.0; } }
+            OverlayStyle::Blocks => self.grow(self.w.to, 56.0, (0.17, 1.0)),
+            OverlayStyle::Orb => { self.grow(108.0, 108.0, (0.4, 0.6)); if !calm() { (self.w.v, self.h.v) = (-520.0, -520.0); } }
+        }
     }
 
     fn heard(&mut self, text: &str, wave: &Arc<Vec<Band>>) {
@@ -279,10 +322,10 @@ impl Hud {
         let n = self.said.chars().count() as f64;
         let last = self.words.last().map_or(0.0, |w| f64::from(w.at) / 1000.0);
         self.leave_at = Some(self.t + last + 0.43 + (1.4 + n * 0.017).min(3.8));
-        self.w.feel(0.42, 0.72).go(self.size.0.max(if stats { 250.0 } else { 0.0 }) + 60.0);
-        self.h.feel(0.42, 0.68).go((self.size.1 + if words { 32.0 } else { 0.0 } + self.strip).max(DOT));
+        let (w, h) = (self.size.0.max(if stats { 250.0 } else { 0.0 }) + 60.0, (self.size.1 + if words { 32.0 } else { 0.0 } + self.strip).max(DOT));
+        self.grow(w, h, (0.42, 0.7));
         self.side.feel(0.13, 1.0).go(0.0);
-        self.voice.feel(0.7, 1.0).go(0.0);
+        self.voice.feel(match self.style { OverlayStyle::Flow => 0.7, OverlayStyle::Blocks => 0.2, OverlayStyle::Orb => 0.32 }, 1.0).go(0.0);
         self.word.jump(1.0);
     }
 
@@ -317,22 +360,22 @@ impl Hud {
         self.words.clear();
         self.leave_at = Some(self.clock() + 1.3);
         let w = self.pen.wide(s, face(16.0, 600));
-        self.w.go(w + 56.0);
-        self.h.go(DOT);
+        self.grow(w + 56.0, DOT, (0.42, 0.7));
         self.side.go(0.0);
         self.voice.feel(0.2, 1.0).go(0.0);
         self.word.go(1.0);
-        if !calm() { self.w.v = 700.0; }
+        if !calm() && self.style != OverlayStyle::Blocks { self.w.v = 700.0; }
     }
 
     fn leave(&mut self) {
         self.phase = Phase::Leaving;
-        self.leave_at = None;
+        (self.leave_at, self.show) = (None, None);
         self.word.go(0.0);
         self.side.go(0.0);
         self.voice.feel(0.2, 1.0).go(0.0);
-        self.w.feel(0.4, 0.85).go(DOT);
-        self.h.feel(0.36, 0.85).go(DOT);
+        let (w, h) = self.shut();
+        // Blocks: flat first, then to nothing from both ends. An old television.
+        if self.style == OverlayStyle::Blocks { self.h.feel(0.13, 1.0).go(h); } else { self.grow(w, h, (0.38, 0.85)); }
         self.sink_at = Some(self.clock() + if calm() { 0.0 } else { 0.17 });
     }
 
@@ -364,14 +407,16 @@ impl Hud {
 
     /// true: something moved.
     fn step(&mut self, dt: f32) -> bool {
-        if self.phase == Phase::Demo && (self.up.x > 0.45 || calm()) { self.w.feel(0.46, 0.68).go(OPEN); self.side.go(1.0); }
+        if self.phase == Phase::Demo { self.widen(0.0); }
+        if self.show.is_some() { self.act(); }
+        if self.phase == Phase::Leaving && self.style == OverlayStyle::Blocks && (self.h.x < 7.0 || calm()) { self.w.feel(0.15, 1.0).go(0.0); }
         if self.leave_at.is_some_and(|t| self.t >= t) { self.leave(); }
         if self.sink_at.is_some_and(|t| self.t >= t) { self.sink_at = None; self.up.feel(0.34, 1.0).go(0.0); }
         let rec = self.phase == Phase::Rec;
         if rec {
             // It opens on the way up, and gets a little longer the longer you go on.
             self.secs = (self.t - self.since) as f32;
-            if self.up.x > 0.45 || calm() { self.w.feel(0.46, 0.68).go(OPEN + 130.0 * (1.0 - (-self.secs / 9.0).exp())); self.side.go(1.0); }
+            self.widen(self.secs);
             let n = self.env.len() as f32;
             self.head = (self.head + dt * HZ).min(n + 2.0);
             self.head += (n - self.head) * (dt * 6.0).min(1.0);
@@ -381,17 +426,60 @@ impl Hud {
         self.lv += (self.level - self.lv) * (dt * if self.level > self.lv { 40.0 } else { 9.0 }).min(1.0);
         // The outline wants syllables, and a level in decibels hardly moves between them: quicker, and cubed.
         self.quick += (self.level - self.quick) * (dt * 45.0).min(1.0);
+        // A syllable is where it jumps.
+        self.slow += (self.quick - self.slow) * (dt * 9.0).min(1.0);
+        if self.style == OverlayStyle::Orb && rec && !calm() && self.quick - self.slow > 0.13 && self.rings.last().is_none_or(|r| self.t - r.0 > 0.17) { self.rings.push((self.t, unit(0.35 + self.quick * 0.65))); }
+        self.rings.retain(|r| self.t - r.0 < RING);
         self.tick += dt * HZ;
         while self.tick >= 1.0 { self.tick -= 1.0; self.hist.copy_within(0..63, 1); self.hist[0] = self.quick * self.quick * self.quick; }
         if self.phase == Phase::Scan { self.scan = 1.0 - (-((self.t - self.scan0) as f32) / self.scan_s.max(0.05) * 1.6).exp(); }
         let climbing = self.phase == Phase::Said && self.t - self.land < f64::from(self.words.last().map_or(0.0, |w| w.at)) / 1000.0 + 0.5;
-        mv || rec || matches!(self.phase, Phase::Scan | Phase::Demo) || climbing || self.hist.iter().any(|v| *v > 0.004)
+        mv || rec || matches!(self.phase, Phase::Scan | Phase::Demo) || climbing || !self.rings.is_empty() || self.hist.iter().any(|v| *v > 0.004)
+    }
+
+    /// It opens on the way up. Blocks: a line first, then the line opens.
+    fn widen(&mut self, secs: f32) {
+        let (w, h) = self.open(secs);
+        match self.style {
+            OverlayStyle::Flow => if self.up.x > 0.45 || calm() { self.w.feel(0.46, 0.68).go(w); self.side.go(1.0); },
+            OverlayStyle::Blocks => {
+                self.w.feel(0.15, 1.0).go(w);
+                if self.w.x > w * 0.8 { self.h.feel(0.15, 1.0).go(h); self.side.feel(0.12, 1.0).go(1.0); } else if self.h.to != h { self.h.go(LINE_H); }
+            }
+            OverlayStyle::Orb => { self.grow(w, h, (0.5, 0.56)); self.side.go(1.0); }
+        }
+    }
+
+    /// "Show me": plays the made-up sentence into the bar as if you were saying it.
+    fn act(&mut self) {
+        let all = super::skins::pretend();
+        match self.phase {
+            Phase::Rec => {
+                let n = ((self.t - self.since - 0.22) * f64::from(HZ)).max(0.0) as usize;
+                self.env = all[..n.min(all.len())].to_vec();
+                self.level = self.env.last().filter(|_| n < all.len()).map_or(0.0, |b| b[0] * 0.92);
+                if n > all.len() + 6 { self.read(); self.scan_s = 0.22; self.show = Some(self.t + 0.42); }
+            }
+            Phase::Scan => if self.show.is_some_and(|t| self.t >= t) {
+                self.show = None;
+                self.land("This is where the words land.");
+                // Your own speed, on our six words.
+                let [ms, _, wps] = self.state.perf.list().first().map_or([175.0, 6.0, 52.0], three);
+                if self.phase == Phase::Said && self.strip > 0.0 { self.stats = Some([ms, 6.0, wps]); self.stat.go(1.0); }
+            },
+            _ => self.show = None,
+        }
     }
 
     fn paint(&mut self, empty: bool) {
         let p = self.ink;
         self.pen.begin(p.deep);
         if empty { return; }
+        match self.style { OverlayStyle::Flow => self.flow(&p), OverlayStyle::Blocks => self.blocks(&p), OverlayStyle::Orb => self.orb(&p) }
+        self.pen.fade = 1.0;
+    }
+
+    fn flow(&mut self, p: &Ink) {
         let (still, up) = (calm(), self.up.x);
         let (cx, floor) = (W * 0.5, H - FOOT);
         let lv = if still { 0.0 } else { self.lv };
@@ -409,16 +497,113 @@ impl Hud {
         if !still && self.hist.iter().any(|v| *v > 0.01) { for (slow, far, a) in [(60.0, 34.0, 0.26), (36.0, 20.0, 0.5)] { let o = self.skin(r, rad, slow, far); self.pen.path(&o, p.c, a); } }
         self.pen.punch(r, rad, p.deep, self.back);
         self.pen.clip_round(r, rad);
-        self.wave(&p, r, w);
-        self.furniture(&p, r, lv);
-        self.text(&p, r, cx, floor);
-        self.numbers(&p, r, cx);
+        self.wave(p, r, w);
+        self.furniture(p, r, lv);
+        self.text(p, r, cx, floor);
+        self.numbers(p, r, cx);
         self.pen.unclip();
         self.pen.ring(r, rad, 1.0, p.text, 0.16 * unit(self.back * 3.0));
-        self.pen.fade = 1.0;
         self.pen.unturn();
         self.pen.unturn();
     }
+
+    /// Square. Edges land on whole steps, the slab behind it jumps with your voice, nothing fades.
+    fn blocks(&mut self, p: &Ink) {
+        let (cx, floor) = (W * 0.5, H - FOOT);
+        let (w, h) = ((self.w.x.clamp(0.0, W - 60.0) / 8.0).round() * 8.0, (self.h.x.clamp(LINE_H, H - FOOT - 30.0) / 2.0).round() * 2.0);
+        if w < 8.0 { return; }
+        // It opens and shuts around the middle of where it is, not off the floor.
+        let mid = floor - if matches!(self.phase, Phase::Said | Phase::Note) || self.word.x > 0.02 { self.h.to.max(h) } else { 64.0 } * 0.5;
+        let r = rect(cx - w * 0.5, (if h < 40.0 { mid - h * 0.5 } else { floor - h }).round(), w, h);
+        if h < 8.0 { self.pen.fill(r, p.text, 1.0); return; }
+        let lv = if calm() { 0.0 } else { self.quick };
+        let j = 6.0 + (lv * 4.0).round() * 3.0;
+        // See-through: only the part of the slab that sticks out.
+        self.pen.fill(rect(r.right() - 1.0, r.y + j, j + 1.0, r.h), p.c, 1.0);
+        self.pen.fill(rect(r.x + j, r.bottom() - 1.0, r.w - j + 1.0, j + 1.0), p.c, 1.0);
+        self.pen.punch(r, 0.0, p.deep, self.back);
+        self.pen.clip(r);
+        let v = self.voice.x;
+        let my = r.bottom() - (r.h * 0.5).min(32.0);
+        let q = rect(r.x + 46.0, my - 24.0, r.w - 46.0 - if self.label().is_empty() { 20.0 } else if self.trial.is_some_and(|t| t != Try::Words) { 82.0 } else { 70.0 }, 48.0);
+        if v > 0.02 && q.w > 20.0 {
+            let rec = self.phase == Phase::Rec;
+            let span = if rec { (self.head - 3.0 * HZ, self.head) } else { (self.a.x, self.b.x) };
+            super::skins::cells(&self.pen, &self.env, q, 1.0, span, rec, p, if matches!(self.phase, Phase::Said | Phase::Note | Phase::Leaving) { v } else { 1.0 }, if self.scan < 0.999 { self.scan } else { 1.0 });
+        }
+        let o = self.side.x;
+        if o > 0.3 {
+            // On, off, on, off.
+            if self.phase != Phase::Rec || calm() || (self.secs * 2.5) as i32 % 2 == 0 { let s = 6.0 + (lv * 3.0).round(); self.pen.fill(rect(r.x + 25.0 - s, my - s, s * 2.0, s * 2.0), p.c, 1.0); }
+            let s = self.label();
+            let (f, x, y) = (face(16.0, 700).tnum(), r.right() - 18.0, my);
+            self.rim(p, 1.0, |pen, dx, dy, c, a| { pen.label(&s, f, Align::Right, x + dx, y + dy, 0.0, c, a); }, p.text);
+        }
+        self.text(p, r, cx, floor);
+        self.numbers(p, r, cx);
+        self.pen.unclip();
+        self.pen.ring(r, 0.0, 2.0, p.text, 0.92);
+    }
+
+    /// A circle. The newest sound is at the top and runs down both sides; every syllable lets go of a ring.
+    fn orb(&mut self, p: &Ink) {
+        let (still, up) = (calm(), self.up.x);
+        let (cx, floor) = (W * 0.5, H - FOOT);
+        let lv = if still { 0.0 } else { self.lv };
+        let (w, h) = (self.w.x.clamp(16.0, W - 60.0), self.h.x.clamp(16.0, H - FOOT - 30.0));
+        // The circle hangs where it is while it breathes; the words stand on the floor like everybody's.
+        let round = 1.0 - unit((w - h) / 90.0);
+        let puff = lv * 7.0 * round;
+        let cy = floor - lerp(h * 0.5, ORB * 0.5, round);
+        let r = rect(cx - w * 0.5 - puff * 0.5, cy - h * 0.5 - puff * 0.5, w + puff, h + puff);
+        let rad = (r.h * 0.5).min(lerp(34.0, r.h * 0.5, round));
+        let spin = if still { 0.0 } else { ((self.t - self.since) * 0.35) as f32 };
+        self.pen.around(cx, cy, up.max(0.0), up.max(0.0), 0.0);
+        self.pen.fade = unit(up * 2.4);
+        for (t0, a) in &self.rings { let g = unit(((self.t - t0) / RING) as f32); let e = 1.0 - (1.0 - g).powi(2); self.pen.hoop(cx, cy, ORB * 0.5 + 2.0 + e * 42.0, lerp(4.0, 0.7, e), p.c, (1.0 - g).powi(2) * a * round); }
+        self.pen.shadow(r, rad, 22.0, 0.34 * self.back);
+        if !still && round > 0.05 && self.hist.iter().any(|v| *v > 0.01) {
+            for (slow, far, a) in [(58.0, 24.0, 0.26), (34.0, 13.0, 0.55)] {
+                let hist = &self.hist;
+                let out = |u: f32| { let i = (u * slow) as i32; (-3..=3_i32).map(|d| hist[(i + d).unsigned_abs().min(63) as usize] * (4 - d.abs()) as f32).sum::<f32>() / 16.0 * far * round };
+                self.pen.path(&super::skins::blob((cx, cy), r.h * 0.5, spin, out), p.c, a * round);
+            }
+        }
+        self.pen.punch(r, rad, p.deep, self.back);
+        self.pen.clip_round(r, rad);
+        let v = self.voice.x;
+        if v > 0.02 {
+            let rec = self.phase == Phase::Rec;
+            let (a, b) = if rec { (self.head - 2.4 * HZ, self.head) } else { (self.a.x, self.b.x) };
+            // Let go and it falls into the middle; the words come out of there.
+            let gone = if matches!(self.phase, Phase::Said | Phase::Note | Phase::Leaving) { v } else { 1.0 };
+            let (r0, reach) = (h * 0.29 * gone, h * 0.2 * gone);
+            let (r0, reach) = if round > 0.5 || gone == 1.0 { (r0, reach) } else { (r0.min(38.0), reach.min(20.0)) };
+            let t = self.t as f32;
+            let demo = self.phase == Phase::Demo && !still;
+            let amp = |u: f32| if rec && !still { let g = u * 2.4; 1.0 - (-g * 13.0).exp() * (g * 26.0).cos() } else if demo { 0.88 + 0.18 * (u * 9.0 - t * 3.0).sin() } else { 1.0 };
+            self.pen.hoop(cx, cy, r0, 1.0, p.text, 0.16 * v);
+            let hot = super::skins::inks(p, v);
+            if self.scan < 0.999 {
+                super::skins::around(&self.pen, &self.env, (cx, cy), r0, reach, (a, b), 1.0, spin, &super::skins::unread(p, v), amp);
+                super::skins::around(&self.pen, &self.env, (cx, cy), r0, reach, (a, b), self.scan, spin, &hot, amp);
+                for side in [-1.0, 1.0] { let (s, c) = (side * self.scan * std::f32::consts::PI - std::f32::consts::FRAC_PI_2 + spin).sin_cos(); self.pen.disc(cx + c * r0, cy + s * r0, 3.5, p.text, v); }
+            } else { super::skins::around(&self.pen, &self.env, (cx, cy), r0, reach, (a, b), 1.0, spin, &hot, amp); }
+        }
+        let (o, s) = (self.side.x, self.label());
+        if o > 0.01 {
+            let f = face(17.0, 700).tnum();
+            self.rim(p, o, |pen, dx, dy, c, a| { pen.label(&s, f, Align::Mid, cx + dx, cy + dy, 0.0, c, a); }, p.text);
+        }
+        self.text(p, r, cx, floor);
+        self.numbers(p, r, cx);
+        self.pen.unclip();
+        self.pen.ring(r, rad, 1.0, p.text, 0.16 * unit(self.back * 3.0));
+        self.pen.unturn();
+    }
+
+    /// The seconds, or what you're dragging.
+    fn label(&self) -> String { match self.trial { Some(Try::Size(p) | Try::Back(p)) => format!("{p}%"), Some(Try::Color(_)) => String::new(), _ => format!("{:.1}", self.secs) } }
 
     /// The bar's outline, pushed out by what you said: at `u` 1 (the right end) now, at 0 `slow` hundredths ago.
     fn skin(&self, r: Rect, rad: f32, slow: f32, far: f32) -> Path {
@@ -438,7 +623,7 @@ impl Hud {
         let v = self.voice.x * unit((w - 90.0) / 120.0);
         if v < 0.01 { return; }
         let side = self.side.x;
-        let (l, e) = (lerp(26.0, 50.0, side), lerp(26.0, if self.trial.is_some() { 82.0 } else { 68.0 }, side));
+        let (l, e) = (lerp(26.0, 50.0, side), lerp(26.0, match self.trial { Some(Try::Size(_) | Try::Back(_)) => 82.0, Some(Try::Color(_)) => 28.0, _ => 68.0 }, side));
         // The words need the room: it slides down to the edge and lies there until it's flat.
         let low = if matches!(self.phase, Phase::Said | Phase::Leaving) { 1.0 - self.voice.x } else { 0.0 };
         let (cy, hh) = (r.bottom() - lerp(28.0, 7.0, unit(low * 2.2)), lerp(46.0, 14.0, unit(low * 2.2)));
@@ -480,7 +665,7 @@ impl Hud {
         let x = lerp(r.cx(), r.x + 28.0, unit((r.w - DOT) / 90.0));
         let beat = if self.phase == Phase::Scan && !calm() { ((self.t - self.scan0) as f32 * 14.0).sin() * 1.6 } else { 0.0 };
         if o > 0.01 { self.pen.disc(x, cy, 6.5 + lv * 6.0 + beat, p.c, o); }
-        let s = if let Some(Try::Size(p) | Try::Back(p)) = self.trial { format!("{p}%") } else { format!("{:.1}", self.secs) };
+        let s = self.label();
         if self.side.x > 0.01 { let (f, x, o) = (face(16.0, 650).tnum(), r.right() - 22.0, self.side.x); self.rim(p, o, |pen, dx, dy, c, a| { pen.label(&s, f, Align::Right, x + dx, cy + dy, 0.0, c, a); }, p.text); }
     }
 
@@ -497,7 +682,7 @@ impl Hud {
         if o <= 0.01 || self.said.is_empty() { return; }
         // On the way out they're swallowed.
         let going = self.phase == Phase::Leaving && !calm();
-        let g = if going { lerp(0.72, 1.0, o) } else { 1.0 };
+        let g = match self.style { OverlayStyle::Flow if going => lerp(0.72, 1.0, o), OverlayStyle::Orb if going => o, _ => 1.0 };
         self.pen.around(cx, r.cy(), g, g, 0.0);
         if self.words.is_empty() {
             let s = self.said.clone();
@@ -510,6 +695,33 @@ impl Hud {
             for w in &words {
                 let s = ((self.t - self.land) * 1000.0) as f32 - w.at;
                 if s < 0.0 && !calm() { continue; }
+                if self.style == OverlayStyle::Blocks {
+                    let q = w.r.shift(x0, y0);
+                    let (a, b) = if calm() { (1.0, 1.0) } else { (unit(s / 80.0), unit((s - 80.0) / 110.0)) };
+                    // A block slides over the place, and off it again; the word is what's left.
+                    let c = rect(q.x - 3.0, q.y + 2.0, q.w + 6.0, q.h - 4.0);
+                    if b > 0.0 {
+                        self.pen.clip(rect(c.x - 4.0, c.y - 8.0, (c.w + 8.0) * b, c.h + 16.0));
+                        self.rim(p, o, |pen, dx, dy, c, a| { pen.text(&w.s, words_face(fs).float(), q.x + dx, q.y + dy, 0.0, c, a); }, p.text);
+                        self.pen.unclip();
+                    }
+                    if b < 1.0 { self.pen.fill(rect(c.x + c.w * b, c.y, c.w * (a - b).max(0.0), c.h), p.c, 1.0); }
+                    continue;
+                }
+                if self.style == OverlayStyle::Orb {
+                    // Out of the middle, half a turn on the way.
+                    let q = w.r.shift(x0, y0);
+                    let g = if calm() { 1.0 } else { unit(s / 520.0) };
+                    let e = 1.0 - (1.0 - g).powi(3);
+                    let (dx, dy) = (q.cx() - cx, q.cy() - r.cy());
+                    let (sn, cs) = ((1.0 - e) * -2.2).sin_cos();
+                    self.pen.shift((dx * cs - dy * sn) * e - dx, (dx * sn + dy * cs) * e - dy);
+                    self.pen.around(q.cx(), q.cy(), lerp(0.2, 1.0, e), lerp(0.2, 1.0, e), 0.0);
+                    self.rim(p, o * unit(g * 5.0), |pen, dx, dy, c, a| { pen.text(&w.s, words_face(fs).float(), q.x + dx, q.y + dy, 0.0, c, a); }, p.text);
+                    self.pen.unturn();
+                    self.pen.unturn();
+                    continue;
+                }
                 let ((gx, gy), sx, sy) = climb(if calm() { 1.0 } else { s / 430.0 });
                 let q = w.r.shift(x0, y0);
                 let from = (r.x + 26.0 + w.from.0 * (r.w - 52.0) - q.cx(), floor - 28.0 - q.cy());

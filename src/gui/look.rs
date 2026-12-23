@@ -24,7 +24,10 @@ pub fn themes() -> &'static [Theme] {
 }
 pub fn theme(id: &str) -> &'static Theme { let t = themes(); t.iter().find(|t| t.id == id).unwrap_or(&t[0]) }
 
-impl Theme { fn get(&self, k: &str) -> Rgb { self.vars.get(k).and_then(|v| hex(v)).unwrap_or([128.0; 3]) } }
+impl Theme {
+    fn dark(&self) -> bool { lum(self.get("--io-surface-base")) < 0.35 }
+    fn get(&self, k: &str) -> Rgb { self.vars.get(k).and_then(|v| hex(v)).unwrap_or([128.0; 3]) }
+}
 
 /// One model's inks. `deep` is the cover's colour taken down to where text reads on it.
 #[derive(Clone, Copy)]
@@ -33,10 +36,23 @@ pub struct Ink { pub c: Rgb, pub b: Rgb, pub deep: Rgb, pub ground: Rgb, pub sha
 impl Ink {
     fn cut(t: &Theme, form: usize) -> Ink {
         let (kc, kb) = art::TOKENS[form];
-        let (c, b, text, base, over) = (t.get(kc), t.get(kb), t.get("--io-text-primary"), t.get("--io-surface-base"), t.get("--io-surface-overlay"));
-        let dark = lum(base) < 0.35;
+        Ink::of(t, t.get(kc), t.get(kb), t.get("--io-text-primary"), t.dark())
+    }
+    /// Out of a colour somebody picked. It has to show on its own cover: a nudge if that's enough, and
+    /// if it isn't (black in a dark theme, yellow in a light one) the cover goes the other way.
+    pub fn dye(t: &Theme, c: Rgb) -> Ink {
+        // The theme's words belong to the theme's colours. These get a breath of their own.
+        let words = |dark| if dark { tone(c, 0.95, 0.2, 0.018) } else { tone(c, 0.24, 0.3, 0.03) };
+        let go = |dark: bool| {
+            let (pole, far) = if dark { ([255.0; 3], 0.05) } else { ([0.0; 3], 0.017) };
+            (0..8).map(|i| mix(c, pole, i as f32 * far)).find(|m| tint::ratio(*m, cover(c, dark)) >= 2.2).map(|m| Ink { deep: cover(c, dark), ..Ink::of(t, m, m, words(dark), dark) })
+        };
+        go(t.dark()).or_else(|| go(!t.dark())).unwrap_or_else(|| Ink::of(t, c, c, words(t.dark()), t.dark()))
+    }
+    fn of(t: &Theme, c: Rgb, b: Rgb, text: Rgb, dark: bool) -> Ink {
+        let (base, over) = (t.get("--io-surface-base"), t.get("--io-surface-overlay"));
         let pole = if dark { [255.0; 3] } else { [0.0; 3] };
-        let deep = if dark { tone(c, 0.285, 0.72, 0.125) } else { tone(c, 0.9, 0.5, 0.055) };
+        let deep = cover(c, dark);
         // A phosphor theme's text is one hue at one strength: on its own cover it needs a push.
         let text = tint::readable(text, &[deep], pole);
         Ink {
@@ -58,6 +74,9 @@ impl Ink {
         Ink { c: m(self.c, o.c), b: m(self.b, o.b), deep: m(self.deep, o.deep), ground: m(self.ground, o.ground), shade: m(self.shade, o.shade), pale: m(self.pale, o.pale), hot: m(self.hot, o.hot), ci: m(self.ci, o.ci), cs: m(self.cs, o.cs), on: m(self.on, o.on), dim: m(self.dim, o.dim), line: m(self.line, o.line), blank: m(self.blank, o.blank), text: m(self.text, o.text) }
     }
 }
+
+/// The cover's colour, taken down (or up) to where text reads on it.
+fn cover(c: Rgb, dark: bool) -> Rgb { if dark { tone(c, 0.285, 0.72, 0.125) } else { tone(c, 0.9, 0.5, 0.055) } }
 
 /// What's written on `c`: white where white reads, black everywhere else. One of them always does.
 fn on(c: Rgb) -> Rgb { if tint::ratio([255.0; 3], c) >= 4.5 { [255.0; 3] } else { [0.0; 3] } }
@@ -128,5 +147,19 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{} pairs don't read:\n{}", bad.len(), bad.join("\n"));
+    }
+    /// Any colour at all, on any theme: the words read, and you can see your voice.
+    #[test]
+    fn any_colour_reads() {
+        let steps = [0.0, 51.0, 128.0, 204.0, 255.0];
+        for t in themes() {
+            for r in steps { for g in steps { for b in steps {
+                let i = Ink::dye(t, [r, g, b]);
+                for (what, c, min) in [("text", i.text, 4.5), ("dim", i.dim, 4.5), ("numbers", i.ci, 4.5), ("voice", i.c, 2.15)] {
+                    let x = tint::ratio(c, i.deep);
+                    assert!(x >= min, "{} on {}: {what} {x:.2}", tint::code([r, g, b]), t.id);
+                }
+            } } }
+        }
     }
 }

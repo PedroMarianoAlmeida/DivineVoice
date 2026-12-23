@@ -21,7 +21,11 @@
   bends its edge. Let go: a line reads it, the words climb out, it leaves.
   Under them: release to text in ms, how many words, and how many a second
   the model makes at that pace. A long dictation shows its last two lines.
-  It has its own page: size, how solid the background is (down to none at
+  Three of them: Flow is round and your voice bends its edge, Blocks is
+  square and made of cells that click into place, Orb is a circle with your
+  voice around it and the words come out of the middle. In the theme's
+  colour or any other.
+  It has its own page: style, colour, size, how solid the background is (down to none at
   all), and whether it shows the words and the numbers. The bar shows up
   while you drag.
   Clicks go through, focus stays where it was, nothing runs in between.

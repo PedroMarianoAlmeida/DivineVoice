@@ -33,7 +33,7 @@
 //   stage   title bar, rail, hero, transport bar
 //   home / pages / bench / about    the pages
 //   bits    buttons, menus, fields  player  sound out
-//   hud     the bar over the taskbar while you talk
+//   hud     the bar over the taskbar while you talk          skins   two of its three looks
 //   shell   Win32: the window, the loop, the tray, screen readers
 
 #![allow(clippy::too_many_arguments)] // where, how big, what colour, how much of it: that's what drawing is
@@ -50,6 +50,7 @@ mod look;
 mod pages;
 mod player;
 mod shell;
+mod skins;
 mod snap;
 mod spring;
 mod stage;

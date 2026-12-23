@@ -9,8 +9,8 @@ use super::bits::{Kind, Menu};
 use super::draw::{face, rect, Align, Path};
 use super::snap::{bytes, clock_len, count, dev_called, dev_name, gist, hour, millis, num, speed, Meas};
 use super::spring::{calm, lerp, unit};
-use super::tint::{mix, Rgb};
-use crate::config::InjectMode;
+use super::tint::{self, mix, Rgb};
+use crate::config::{InjectMode, OverlayStyle};
 use crate::perf;
 use crate::transcribe::{Format, Phase};
 
@@ -89,23 +89,76 @@ impl App {
         let s = self.snap.clone();
         let c = &s.cfg;
         let off = !c.overlay;
+        let k = self.look.clone();
+        let p = self.ap();
+        let ink_deep = p.deep;
         self.switch(0.0, 36.0, c.overlay, "Show it while you talk", Act::Set("overlay", json!(off)));
         if !off { let bw = self.pen.wide("Show me", face(14.0, 650)) + 32.0; self.button(w - bw, 36.0, false, "Show me", Kind::Ghost, false, Act::Look); }
         let mut y = 62.0;
         y += self.small("Your voice in the middle of the main screen, over the taskbar. Clicks go through it and your cursor stays where it is. It stays away while this window is in front: that shows the same thing bigger.", 0.0, y, w.min(620.0)) + 20.0;
         self.rule(0.0, y, w);
         y += 20.0;
-        self.head("Look", 0.0, y + 10.0);
+        self.head("Style", 0.0, y + 10.0);
         y += 34.0;
+        let ink = self.overlay_ink();
+        let cw = (w - 24.0) / 3.0;
+        let all = [(OverlayStyle::Flow, "Flow", "Round. Your voice bends its edge."), (OverlayStyle::Blocks, "Blocks", "Square. Cells that click into place."), (OverlayStyle::Orb, "Orb", "A circle with your voice around it.")];
+        for (i, (st, name, how)) in all.into_iter().enumerate() {
+            let r = rect(i as f32 * (cw + 12.0), y, cw, 172.0);
+            let id = uid("overlay_style", i);
+            let (h, _) = self.feel(id);
+            let on = c.overlay_style == st;
+            self.pen.round(r, 8.0, mix(k.over, k.t1, 0.04 * h), 1.0);
+            // The one under the mouse says something.
+            let run = self.cards.0[i];
+            self.cards.0[i] = if self.hot == Some(id) && !calm() { self.dirty = true; run + self.dt } else { run };
+            let box_ = rect(r.x + 6.0, r.y + 6.0, r.w - 12.0, 100.0);
+            self.pen.round(box_, 5.0, k.well, 1.0);
+            self.pen.clip(box_);
+            super::skins::sample(&mut self.pen, st, &ink, box_, run);
+            self.pen.unclip();
+            let v = self.on_spring(uid("ovst", i), on);
+            self.pen.hoop(r.x + 21.0, r.y + 125.0, 7.0, 1.6, mix(k.t3, p.cs, unit(v)), 1.0);
+            self.pen.disc(r.x + 21.0, r.y + 125.0, 4.0 * v, p.cs, 1.0);
+            self.pen.label(name, face(15.0, 650).track(-0.01), Align::Left, r.x + 37.0, r.y + 125.0, 0.0, if on { p.cs } else { k.t1 }, 1.0);
+            self.pen.label(how, face(13.0, 450), Align::Left, r.x + 14.0, r.y + 150.0, r.w - 28.0, k.t3, 1.0);
+            if on { self.pen.ring(r, 8.0, 2.0, p.cs, 1.0); }
+            self.zone(r, id, Role::Radio, name, Act::Set("overlay_style", json!(st))).on = Some(on);
+        }
+        y += 192.0;
         let half = (w - 32.0) * 0.5;
         let long = (half - 96.0).min(300.0);
         self.over("Size", 0.0, y);
         self.slider(8.0, y + 20.0, long, "Size", "overlay_size", off);
-        self.over("Background", half + 32.0, y);
-        self.slider(half + 40.0, y + 20.0, long, "How solid the background is", "overlay_back", off);
-        self.small("Move it and the bar shows up over the taskbar.", 0.0, y + 62.0, half);
-        self.small("0% is no background at all: only your voice and the words.", half + 32.0, y + 62.0, half);
-        y += 104.0;
+        self.over("Background", 0.0, y + 76.0);
+        self.slider(8.0, y + 96.0, long, "How solid the background is", "overlay_back", off);
+        self.small("0% is no background at all: only your voice and the words. Move anything here and it shows up over the taskbar.", 0.0, y + 140.0, half - 20.0);
+        let x = half + 32.0;
+        self.over("Color", x, y);
+        let own = c.overlay_color.clone();
+        let theme = self.ap().c;
+        const PAINTS: [(&str, &str); 9] = [("Red", "#ff3b30"), ("Orange", "#ff8a00"), ("Yellow", "#ffd60a"), ("Green", "#30d158"), ("Teal", "#00c7be"), ("Blue", "#0a84ff"), ("Violet", "#8e5cff"), ("Pink", "#ff2d92"), ("White", "#ffffff")];
+        let gap = ((half - 26.0) / 9.0).min(34.0);
+        for i in 0..=PAINTS.len() {
+            let (name, act, on, dot) = match i.checked_sub(1) { None => ("Same as the theme", Value::Null, own.is_none(), theme), Some(j) => (PAINTS[j].0, json!(PAINTS[j].1), own.as_deref() == Some(PAINTS[j].1), tint::hex(PAINTS[j].1).unwrap_or(theme)) };
+            let id = uid("paint", i);
+            let (h, d) = self.feel(id);
+            let (cx, cy) = (x + 13.0 + i as f32 * gap, y + 35.0);
+            let v = self.on_spring(uid("painton", i), on && self.dye.is_none());
+            self.pen.disc(cx, cy, 10.0 + h - d, dot, if off { 0.4 } else { 1.0 });
+            // The theme's own: half of it is the window it came from.
+            if i == 0 { self.pen.clip(rect(cx, cy - 12.0, 12.0, 24.0)); self.pen.disc(cx, cy, 10.0 + h - d, ink_deep, 1.0); self.pen.unclip(); }
+            self.pen.hoop(cx, cy, 9.5 + h - d, 1.0, k.t1, 0.22);
+            self.pen.hoop(cx, cy, 10.0 + 3.5 * unit(v), 2.0 * unit(v), k.t1, unit(v));
+            let z = self.zone(rect(cx - gap * 0.5, cy - 15.0, gap, 30.0), id, Role::Radio, name, Act::Set("overlay_color", act));
+            z.on = Some(on);
+            z.tip = name.into();
+            z.off = off;
+        }
+        self.picker(rect(x, y + 62.0, half - 126.0, 122.0), off);
+        self.field(rect(half + 32.0 + half - 108.0, y + 62.0, 108.0, 36.0), Slot::Dye, "Color as #rrggbb", "#ff005d");
+        self.small("Or type one.", x + half - 108.0, y + 104.0, 108.0);
+        y += 208.0;
         self.rule(0.0, y, w);
         y += 20.0;
         self.head("When you let go", 0.0, y + 10.0);

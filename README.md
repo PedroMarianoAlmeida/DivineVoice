@@ -65,7 +65,8 @@ CPU only on Linux for now. Details in [Build ▸ Linux](#linux).
   survives Parsec and hardware KVMs.
 - **A bar over the taskbar** while you talk: your voice, live, then the words climbing out of
   it, with the time it took and the speed. Clicks go through it, it never takes the keyboard.
-  Its size, how see-through it is and what it says are on the **Overlay** page.
+  Three styles (**Flow**, **Blocks**, **Orb**), any color, any size, as see-through as you like:
+  the **Overlay** page.
 - **A real window.** Direct2D and Rust, no WebView2. Draws nothing while you're
   not looking at it. Works from the keyboard alone, talks to screen readers,
   keeps still if you turned animations off in Windows.
@@ -128,6 +129,8 @@ language        = "auto"        # or "en", "pt", "ja"…
 theme           = "default"     # lain, matrix, phosphor-amber, light-sakura…
 intra_threads   = 8             # ONNX threads; default cores/2, max 8
 overlay         = true          # the bar over the taskbar while you talk (Windows)
+overlay_style   = "flow"        # flow | blocks | orb
+# overlay_color = "#ff005d"     # leave it out and it follows the theme
 overlay_size    = 100           # how big, 60 to 200 percent
 overlay_back    = 100           # how solid its background is, 0 to 100 percent
 overlay_words   = true          # show the words when you let go

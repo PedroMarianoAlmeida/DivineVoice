@@ -315,6 +315,7 @@ fn clamp(mut c: Config) -> Config {
     c.type_delay_ms   = c.type_delay_ms.clamp(0, 100);
     c.intra_threads   = c.intra_threads.min(64);
     c.overlay_size    = c.overlay_size.clamp(60, 200);
+    c.overlay_color   = c.overlay_color.map(|s| s.trim().to_lowercase()).filter(|s| s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit()));
     c.overlay_back    = c.overlay_back.min(100);
     c.history_max     = c.history_max.clamp(1, 10_000);
     c.perf_max        = c.perf_max.clamp(8, 4_096);

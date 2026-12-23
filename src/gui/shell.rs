@@ -481,6 +481,14 @@ fn tree(a: &App) -> TreeUpdate {
             n.set_value(format!("{v}{unit}"));
             if !z.off { n.add_action(Action::Increment); n.add_action(Action::Decrement); }
         }
+        if let Act::Dye(hue) = z.act {
+            let v = if hue { a.hsv[0] * 360.0 } else { a.hsv[1] * 100.0 };
+            n.set_min_numeric_value(0.0);
+            n.set_max_numeric_value(if hue { 360.0 } else { 100.0 });
+            n.set_numeric_value(f64::from(v.round()));
+            n.set_value(super::tint::code(super::tint::unhsv(a.hsv)));
+            if !z.off { n.add_action(Action::Increment); n.add_action(Action::Decrement); }
+        }
         if !z.tip.is_empty() && z.tip != z.label { n.set_description(z.tip.clone()); }
         if z.off { n.set_disabled(); } else { n.add_action(Action::Click); n.add_action(Action::Focus); }
         n.set_bounds(bounds(z.r));

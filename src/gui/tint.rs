@@ -14,6 +14,18 @@ pub fn hex(s: &str) -> Option<Rgb> {
     }
 }
 
+pub fn code(c: Rgb) -> String { let [r, g, b] = c.map(|v| v.round().clamp(0.0, 255.0) as u8); format!("#{r:02x}{g:02x}{b:02x}") }
+
+/// Hue 0..1, how much of it 0..1, how bright 0..1: what a colour picker is made of.
+pub fn hsv(c: Rgb) -> [f32; 3] {
+    let [r, g, b] = c.map(|v| v / 255.0);
+    let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+    let d = hi - lo;
+    let h = if d < 1e-5 { 0.0 } else if hi == r { ((g - b) / d).rem_euclid(6.0) } else if hi == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 };
+    [h / 6.0, if hi > 0.0 { d / hi } else { 0.0 }, hi]
+}
+pub fn unhsv([h, s, v]: [f32; 3]) -> Rgb { [5.0, 3.0, 1.0].map(|n: f32| { let k = (n + h * 6.0).rem_euclid(6.0); 255.0 * (v - v * s * k.min(4.0 - k).clamp(0.0, 1.0)) }) }
+
 fn lin(v: f32) -> f32 { let v = v / 255.0; if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) } }
 fn gam(v: f32) -> f32 { 255.0 * (if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }).clamp(0.0, 1.0) }
 
@@ -67,6 +79,13 @@ mod tests {
         for c in [[255.0, 0.0, 93.0], [28.0, 26.0, 27.0], [0.0, 190.0, 188.0], [255.0, 255.0, 255.0]] {
             let b = unlab(lab(c));
             assert!((0..3).all(|i| (b[i] - c[i]).abs() < 1.0), "{c:?} came back as {b:?}");
+        }
+    }
+
+    #[test]
+    fn the_picker_goes_there_and_back() {
+        for c in [[255.0, 0.0, 93.0], [28.0, 26.0, 27.0], [0.0, 190.0, 188.0], [10.0, 132.0, 255.0], [255.0, 214.0, 10.0], [255.0; 3], [0.0; 3]] {
+            assert_eq!(hex(&code(unhsv(hsv(c)))), Some(c));
         }
     }
 

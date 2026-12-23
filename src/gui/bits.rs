@@ -11,7 +11,7 @@ use super::app::{uid, Act, App, Edit, Page, Role, Scroll, Slot, TOP};
 use super::draw::{face, rect, svg, Align, Face, Path, Rect};
 use super::look;
 use super::spring::{calm, lerp, unit, Spring};
-use super::tint::{mix, Rgb};
+use super::tint::{self, mix, Rgb};
 use crate::config::Config;
 
 // ── icons ────────────────────────────────────────────────────────────────────
@@ -66,6 +66,9 @@ pub fn lang_name(code: &str) -> String { LANGS.iter().find(|l| l.0 == code).map_
 
 /// Half a slider's knob, and then some: how far past the ends you can still grab it.
 pub const KNOB: f32 = 12.0;
+
+/// The same for the colour picker, all around.
+pub const EDGE: f32 = 5.0;
 
 const GROUPS: [(&str, &str); 5] = [("dark", "Dark"), ("light", "Light"), ("retro", "Phosphor"), ("extreme", "Loud"), ("a11y", "High contrast and colour blind")];
 
@@ -280,6 +283,67 @@ impl App {
         super::hud::try_on(key, v as u32);
     }
 
+    // ── a colour ──
+
+    /// What the bar is painted with right now, held knob included.
+    pub fn overlay_color(&self) -> Rgb {
+        if self.dye.is_some() { return tint::unhsv(self.hsv); }
+        self.snap.cfg.overlay_color.as_deref().and_then(tint::hex).unwrap_or(self.ap().c)
+    }
+    pub fn overlay_ink(&self) -> super::look::Ink {
+        if self.dye.is_none() && self.snap.cfg.overlay_color.is_none() { return self.ap(); }
+        super::look::Ink::dye(super::look::theme(&self.snap.cfg.theme), self.overlay_color())
+    }
+    /// The square (how much of it, how bright) with the hues under it. `r` is both.
+    pub fn picker(&mut self, r: Rect, off: bool) {
+        let k = self.look.clone();
+        let o = if off { 0.4 } else { 1.0 };
+        let now = self.overlay_color();
+        // The knobs follow the colour, but grey has no hue and black has nothing: there they stay where they were.
+        if self.dye.is_none() && tint::code(tint::unhsv(self.hsv)) != tint::code(now) {
+            let n = tint::hsv(now);
+            self.hsv = [if n[1] > 0.0 { n[0] } else { self.hsv[0] }, if n[2] > 0.0 { n[1] } else { self.hsv[1] }, n[2]];
+        }
+        let [h, s, v] = self.hsv;
+        let (sq, st) = (rect(r.x, r.y, r.w, r.h - 26.0), rect(r.x, r.bottom() - 14.0, r.w, 14.0));
+        let full = tint::unhsv([h, 1.0, 1.0]);
+        self.pen.clip_round(sq, 7.0);
+        self.pen.fill(sq, full, o);
+        self.pen.grad(sq, (sq.x, 0.0), (sq.right(), 0.0), &[(0.0, [255.0; 3], o), (1.0, [255.0; 3], 0.0)]);
+        self.pen.grad(sq, (0.0, sq.y), (0.0, sq.bottom()), &[(0.0, [0.0; 3], 0.0), (1.0, [0.0; 3], o)]);
+        self.pen.unclip();
+        self.pen.clip_round(st, 7.0);
+        self.pen.grad(st, (st.x, 0.0), (st.right(), 0.0), &std::array::from_fn::<_, 7, _>(|i| { let u = i as f32 / 6.0; (u, tint::unhsv([u, 1.0, 1.0]), o) }));
+        self.pen.unclip();
+        for (hue, b, x, y, c, name) in [(false, sq, s, 1.0 - v, now, "How strong the color is"), (true, st, h, 0.5, full, "Hue")] {
+            let id = uid("dye", hue);
+            let (hv, d) = self.feel(id);
+            let q = 7.5 + hv * 1.5 - d;
+            let (x, y) = (b.x + x * b.w, b.y + y * b.h);
+            self.pen.disc(x, y, q + 2.5, [0.0; 3], 0.35 * o);
+            self.pen.disc(x, y, q + 1.5, [255.0; 3], o);
+            self.pen.disc(x, y, q - 1.0, c, o);
+            if self.tabbed && self.focus == Some(id) { self.pen.ring(b.grow(3.0), 10.0, 2.0, k.t1, 1.0); }
+            self.zone(b.grow(EDGE), id, Role::Slider, name, Act::Dye(hue)).off = off;
+        }
+    }
+    pub fn dyed(&mut self, x: f32, y: f32) {
+        let Some((hue, r)) = self.dye else { return };
+        let (u, w) = (unit((x - r.x) / r.w), unit((y - r.y) / r.h));
+        if hue { self.hsv[0] = u.min(0.9999); } else { (self.hsv[1], self.hsv[2]) = (u, 1.0 - w); }
+        self.dirty = true;
+        super::hud::try_color(Some(tint::unhsv(self.hsv)));
+    }
+    pub fn dye_step(&mut self, hue: bool, d: (f32, f32)) {
+        if hue { self.hsv[0] = (self.hsv[0] + d.0 / 72.0).rem_euclid(1.0); } else { (self.hsv[1], self.hsv[2]) = (unit(self.hsv[1] + d.0 * 0.04), unit(self.hsv[2] + d.1 * 0.04)); }
+        self.dye_set();
+    }
+    pub fn dye_set(&mut self) {
+        let c = tint::unhsv(self.hsv);
+        self.set("overlay_color", json!(tint::code(c)));
+        super::hud::try_color(None);
+    }
+
     pub fn bump(&mut self, key: &'static str, d: i64) {
         self.commit();
         let (min, max, step, _, v) = number(key, &self.snap.cfg);
@@ -339,7 +403,7 @@ impl App {
 
     pub fn open_edit(&mut self, slot: Slot) {
         let c = &self.snap.cfg;
-        let text = match slot { Slot::ModelDir => if self.snap.active == Some(super::snap::CUSTOM) { c.model_dir.display().to_string() } else { String::new() }, Slot::Bus => c.fbdirector.clone().unwrap_or_default(), Slot::Hwid => String::new(), Slot::Num(k) => number(k, c).4.to_string() };
+        let text = match slot { Slot::ModelDir => if self.snap.active == Some(super::snap::CUSTOM) { c.model_dir.display().to_string() } else { String::new() }, Slot::Bus => c.fbdirector.clone().unwrap_or_default(), Slot::Hwid => String::new(), Slot::Dye => tint::code(self.overlay_color()), Slot::Num(k) => number(k, c).4.to_string() };
         let text: Vec<char> = text.chars().collect();
         self.edit = Some(Edit { slot, at: text.len(), from: 0, text, slide: 0.0 });
         self.blink = self.t;
@@ -353,6 +417,14 @@ impl App {
             Slot::Num(k) => { let (min, max, _, _, v) = number(k, &self.snap.cfg); if let Ok(n) = s.parse::<i64>() { let n = n.clamp(min, max); if n != v { self.set(k, json!(n * scale(k))); } } }
             Slot::Bus => if s != self.snap.cfg.fbdirector.clone().unwrap_or_default() { self.set("fbdirector", if s.is_empty() { Value::Null } else { json!(s) }); },
             Slot::Hwid => if !s.is_empty() { let mut v = self.snap.cfg.skip_hwids.clone(); v.push(s); self.set("skip_hwids", json!(v)); },
+            Slot::Dye => {
+                let c = if s.starts_with('#') { s.clone() } else { format!("#{s}") };
+                match tint::hex(&c).filter(|_| c.is_ascii() && matches!(c.len(), 4 | 7)) {
+                    Some(c) if tint::code(c) == tint::code(self.overlay_color()) => {}
+                    Some(c) => { self.set("overlay_color", json!(tint::code(c))); super::hud::try_color(None); }
+                    None => self.note("error", &format!("\u{201c}{s}\u{201d} isn't a color. They look like #ff005d")),
+                }
+            }
             Slot::ModelDir => {} // that one has a button
         }
     }
@@ -421,7 +493,7 @@ impl App {
         let on = self.edit.as_ref().is_some_and(|e| e.slot == slot);
         self.pen.round(r, 7.0, k.over, 1.0);
         if on { self.pen.ring(r, 7.0, 2.0, c, 1.0); self.edit_line(r, slot, face(13.0, 400).mono(), hint, false); return; }
-        let text = match slot { Slot::Bus => self.snap.cfg.fbdirector.clone().unwrap_or_default(), Slot::ModelDir if self.snap.active == Some(super::snap::CUSTOM) => self.snap.cfg.model_dir.display().to_string(), _ => String::new() };
+        let text = match slot { Slot::Bus => self.snap.cfg.fbdirector.clone().unwrap_or_default(), Slot::Dye => tint::code(self.overlay_color()), Slot::ModelDir if self.snap.active == Some(super::snap::CUSTOM) => self.snap.cfg.model_dir.display().to_string(), _ => String::new() };
         let (s, c) = if text.is_empty() { (hint, k.t3) } else { (text.as_str(), k.t1) };
         self.pen.label(s, face(13.0, 400).mono(), Align::Left, r.x + 12.0, r.cy(), r.w - 24.0, c, 1.0);
         self.zone(r, uid("edit", slot), Role::Field, label, Act::Edit(slot));

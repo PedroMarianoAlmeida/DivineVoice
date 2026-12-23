@@ -69,6 +69,18 @@ pub enum HotkeyMode {
     Toggle,
 }
 
+/// What the bar over the taskbar is made of.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayStyle {
+    /// Round and soft, your voice bends its edge.
+    Flow,
+    /// Square, lit cells, nothing eases.
+    Blocks,
+    /// A circle with your voice wrapped around it.
+    Orb,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum InjectMode {
@@ -160,6 +172,10 @@ pub struct Config {
     /// The bar over the taskbar while you talk: your voice, then the words. Clicks
     /// go through it. Windows only for now.
     pub overlay: bool,
+    /// flow | blocks | orb
+    pub overlay_style: OverlayStyle,
+    /// "#rrggbb". Not there: whatever the theme and the model say.
+    pub overlay_color: Option<String>,
     /// How big, in percent.
     pub overlay_size: u32,
     /// How solid its background is, in percent. 0: only the voice and the words.
@@ -209,6 +225,8 @@ impl Default for Config {
             fbdirector:      None,
             log_level:       "info".into(),
             overlay:         true,
+            overlay_style:   OverlayStyle::Flow,
+            overlay_color:   None,
             overlay_size:    100,
             overlay_back:    100,
             overlay_words:   true,
