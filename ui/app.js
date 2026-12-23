@@ -401,14 +401,16 @@ function viewFilters() {
 // The native cover uses one fan feather per language for Parakeet Ultra.
 // Coordinates and alternating feathers follow gui/art.rs; SVG keeps it sharp
 // at both cover and rail sizes.
+let artSerial = 0;
 function modelArt(id) {
+  const artId = `model-art-${++artSerial}`;
   let shapes;
   const n = Math.max(1, Math.min(60, parseInt(S.snap.models.find((m) => m.id === id)?.langs, 10) || 1));
   if (id === 'parakeet-ultra') {
     shapes = Array.from({ length: n }, (_, i) => {
       const k = i / Math.max(1, n - 1), bow = Math.sin(Math.PI * k);
       const a = (0.985 + 0.53 * k) * 180, len = 74 + 36 * bow + (i % 2 ? 7 : 0), w = 6.2 + 2 * bow;
-      return `<g transform="translate(105 105) rotate(${a})"><path d="M5 0 C${len*.4} ${-w*.5} ${len*.7} ${-w*1.25} ${len-w*.7} ${-w} A${w} ${w} 0 0 1 ${len-w*.7} ${w} C${len*.7} ${w*1.25} ${len*.4} ${w*.5} 5 0Z" fill="${i % 2 ? 'var(--g1)' : 'var(--acc)'}"/><ellipse cx="${len-w*.8}" cy="0" rx="${w*.62}" ry="${w*.5}" fill="var(--wine)"/><circle cx="${len-w*.68}" r="${w*.24}" fill="var(--fg)" opacity=".6"/></g>`;
+      return `<g transform="translate(105 105) rotate(${a})"><path d="M5 0 C${len*.4} ${-w*.5} ${len*.7} ${-w*1.25} ${len-w*.7} ${-w} A${w} ${w} 0 0 1 ${len-w*.7} ${w} C${len*.7} ${w*1.25} ${len*.4} ${w*.5} 5 0Z" fill="url(#${artId}-${i % 2})"/><ellipse cx="${len-w*.8}" cy="0" rx="${w*.62}" ry="${w*.5}" fill="var(--art-ground)"/><circle cx="${len-w*.68}" r="${w*.24}" fill="var(--fg)" opacity=".45"/></g>`;
     }).join('');
   } else if (id === 'cohere-transcribe') {
     shapes = Array.from({ length: n }, (_, i) => { const r = 52 * (1 - i / (n + .6)); return `<circle cx="50" cy="${98-r}" r="${r}" fill="${i%2 ? 'var(--wine)' : 'var(--io-cat-5, var(--g1))'}"/>`; }).join('');
@@ -432,17 +434,34 @@ function modelArt(id) {
     // Custom folders use the native seven-finger hand mark.
     shapes = Array.from({length:7}, (_,i) => { const k=i/6, h=24+62*Math.sin(Math.PI*(.12+.76*k)); return `<rect x="${13+k*67}" y="${96-h}" width="7.5" height="${h}" rx="4" fill="${i%2 ? 'var(--g1)' : 'var(--acc)'}"/><circle cx="${16.75+k*67}" cy="${99.75-h}" r="1.8" fill="var(--fg)"/>`; }).join('');
   }
-  return `<svg class="model-art" viewBox="0 0 100 100" aria-hidden="true">${shapes}</svg>`;
+  const gradients = id === 'parakeet-ultra' ? `<defs><linearGradient id="${artId}-0" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="var(--art-ground)"/><stop offset=".42" stop-color="var(--art-shadow)"/><stop offset="1" stop-color="var(--acc)"/></linearGradient><linearGradient id="${artId}-1" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="var(--art-ground)"/><stop offset=".42" stop-color="var(--art-warm)"/><stop offset="1" stop-color="var(--g1)"/></linearGradient></defs>` : '';
+  return `<svg class="model-art" viewBox="0 0 100 100" aria-hidden="true">${gradients}${shapes}</svg>`;
+}
+
+// Port of the native three-band silhouette: interpolate each band across the
+// available width and vary its upper and lower edges independently.
+function waveContours(bands, width, height, columns = 180) {
+  if (bands.length < 2) return [];
+  const paths = [[], [], []], center = height / 2;
+  for (let i = 0; i <= columns; i++) {
+    const pos = i * (bands.length - 1) / columns, j = Math.floor(pos), f = pos - j;
+    const a = bands[j], b = bands[Math.min(j + 1, bands.length - 1)];
+    const hash = Math.imul(j, 0x9e3779b1) >>> 0, h = Math.imul(hash ^ (hash >>> 15), 0x85ebca77) >>> 0;
+    const up = .66 + ((h >>> 8) & 255) / 255 * .34, down = .5 + ((h >>> 16) & 255) / 255 * .4;
+    for (let k = 0; k < 3; k++) {
+      const v = Math.max(0, Math.min(1, Number(a[k]) * (1-f) + Number(b[k]) * f || 0));
+      const amplitude = Math.max(.6, v * [1, .86, .72][k] * center);
+      paths[k].push([i * width / columns, center - amplitude * up, center + amplitude * down]);
+    }
+  }
+  return paths.map((points) => `${points.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ')} ${points.slice().reverse().map((p) => `L${p[0].toFixed(1)} ${p[2].toFixed(1)}`).join(' ')} Z`);
 }
 
 function coreWave(packed) {
   const values = String(packed || '').match(/[0-9a-f]{2}/gi)?.map((x) => parseInt(x, 16) / 255) || [];
-  const frames = Math.floor(values.length / 3);
-  if (!frames) return '';
-  return `<svg class="core-wave" viewBox="0 0 180 32" preserveAspectRatio="none" aria-hidden="true">${Array.from({length: frames}, (_, i) => {
-    const h = Math.max(1.5, Math.min(1, values[i*3]*.4 + values[i*3+1]*.35 + values[i*3+2]*.5) * 28);
-    return `<path d="M${((i+.5)*180/frames).toFixed(1)} ${(32-h)/2}v${h}"/>`;
-  }).join('')}</svg>`;
+  const bands = Array.from({length: Math.floor(values.length / 3)}, (_, i) => values.slice(i * 3, i * 3 + 3));
+  const paths = waveContours(bands, 180, 32);
+  return `<svg class="core-wave" viewBox="0 0 180 32" preserveAspectRatio="none" aria-hidden="true">${paths.length ? paths.map((d, i) => `<path class="wave-band wave-band-${i}" d="${d}"/>`).join('') : '<path class="wave-flat" d="M0 16H180"/>'}</svg>`;
 }
 
 function macCoreRows() {
@@ -463,8 +482,8 @@ function viewMacCore() {
     <div class="mac-model-line"><b>${esc(activeModelName())}</b> on ${esc(DEV[m.device] || m.device || 'CPU')}, ${esc(LANGS.find(([id]) => id === c.language)?.[1] || c.language)}</div>
     <div class="state" id="state">${esc(MODE_TEXT[S.snap.status.mode] || S.snap.status.mode)}</div><span id="statej" hidden></span><p class="sth" id="sth">${stageHint()}</p></section>
     <section class="mac-strip"><div><span class="mac-label">Shortcut</span><div class="mac-controls"><div class="seg" aria-label="Shortcut mode"><button class="${c.hotkey_mode === 'hold' ? 'on' : ''}" data-act="set" data-k="hotkey_mode" data-v="hold">Hold</button><button class="${c.hotkey_mode === 'toggle' ? 'on' : ''}" data-act="set" data-k="hotkey_mode" data-v="toggle">Toggle</button></div><button class="mac-change" data-act="learn">${S.learning ? 'Cancel' : 'Change keys'}</button></div><span class="mac-hint">${S.learning ? 'Press your new shortcut. Esc cancels.' : esc(S.learnErr || (c.hotkey_mode === 'hold' ? 'Let go to send.' : 'Press to start, press to send.'))}</span></div>
-    <div><span class="mac-label">Device</span><div class="seg devs" aria-label="Device">${devices().map((d) => devBtn(d, c.device === d.device)).join('')}</div>${engineNote()}</div>
-    <div><span class="mac-label">Model and language</span><div class="mac-controls"><span class="select"><select data-model-use aria-label="Model">${models}</select></span><span class="select"><select data-key="language" aria-label="Language" title="${esc(langHint())}">${langs}</select></span></div></div></section>
+    <div><span class="mac-label">Device</span><div class="seg devs" aria-label="Device">${devices().filter((d) => d.device === 'cpu').map((d) => devBtn(d, c.device === d.device)).join('')}</div><span class="mac-hint">${m.state === 'ready' && m.note ? esc(gist(m.note)) : 'Runs on your Mac CPU.'}</span></div>
+    <div><span class="mac-label">Model and language</span><div class="mac-controls"><span class="select mac-model-select"><span class="mac-select-art">${modelArt(S.snap.active_model)}</span><select data-model-use aria-label="Model">${models}</select></span><span class="select"><select data-key="language" aria-label="Language" title="${esc(langHint())}">${langs}</select></span></div></div></section>
     <section class="mac-dictations"><div class="mac-dictations-head"><h2>Dictations</h2>${!c.history ? sw('history', false, 'Keep what I say') : ''}</div><div id="core-rows">${macCoreRows()}</div></section>`;
 }
 
@@ -1499,6 +1518,7 @@ function viewAbout() {
 const renderNav = () => {
   const nav = $('#nav');
   if (!nav.childElementCount) {
+    if (IS_MAC) { document.querySelector('.wordmark').textContent = 'DivineVoice'; }
     nav.innerHTML = `<span class="ink" id="nink"></span>${(IS_MAC ? ['general', 'models', 'overlay', 'output', 'filters', 'files', 'audio', 'perf', 'bench', 'speed', 'history', 'advanced', 'about'].map((id) => [id, PAGES[id]]) : Object.entries(PAGES)).map(([id, p]) =>
       `<button class="nav-item" data-act="page" data-page="${id}" title="${esc(p.name)} · ${p.jp}">${p.icon}<span>${p.name}</span><em>${hexOf(id)}</em></button>`).join('')}`;
   }
@@ -1735,7 +1755,8 @@ function macDock() {
   $('#dock-ms').textContent = e ? Math.round(e.total_ms) : '—';
   $('#dock-details').textContent = e ? `${e.words} words · ${f1(e.inject_ms)} ms delivery · ${f1(wps(e))} words/s` : '';
   $('#dock-model-name').textContent = activeModelName();
-  $('#dock-model-device').textContent = DEV[S.snap.model.device] || S.snap.model.device || '';
+  const active = S.snap.models.find((m) => m.id === S.snap.active_model);
+  $('#dock-model-device').textContent = [DEV[S.snap.model.device] || S.snap.model.device, active?.langs].filter(Boolean).join(', ');
   const art = $('#dock-art');
   if (art.dataset.model !== String(S.snap.active_model)) { art.dataset.model = String(S.snap.active_model); art.innerHTML = modelArt(S.snap.active_model); }
   drawDockWave();
@@ -1746,10 +1767,10 @@ function drawDockWave() {
   if (!r.width || !r.height) return;
   if (cv.width !== Math.round(r.width*d) || cv.height !== Math.round(r.height*d)) { cv.width = Math.round(r.width*d); cv.height = Math.round(r.height*d); }
   const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, r.width, r.height);
-  x.strokeStyle = COL.acc; x.lineWidth = 2; x.lineCap = 'round';
-  const bands = SCOPE.bands, count = Math.max(1, bands.length), step = r.width / count;
-  if (!bands.length) { x.globalAlpha = .45; x.beginPath(); x.moveTo(0, r.height/2); x.lineTo(r.width, r.height/2); x.stroke(); x.globalAlpha = 1; return; }
-  for (let i = 0; i < count; i++) { const b = bands[i], h = b ? Math.max(2, Math.min(1, b[0]*.4+b[1]*.35+b[2]*.5)*r.height*.85) : 2; x.beginPath(); x.moveTo((i+.5)*step, (r.height-h)/2); x.lineTo((i+.5)*step, (r.height+h)/2); x.stroke(); }
+  const paths = waveContours(SCOPE.bands, r.width, r.height, Math.max(2, Math.floor(r.width / 2)));
+  if (!paths.length) { x.strokeStyle = COL.acc; x.globalAlpha = .6; x.lineWidth = 1.2; x.beginPath(); x.moveTo(0, r.height/2); x.lineTo(r.width, r.height/2); x.stroke(); x.globalAlpha = 1; return; }
+  const colors = [COL.acc, COL.g1, COL.fg || '#fff'];
+  paths.forEach((path, i) => { x.fillStyle = colors[i]; x.fill(new Path2D(path)); });
 }
 
 const renderChrome = () => {
