@@ -20,7 +20,10 @@ you:   [holds Ctrl+Space] "deploy it to staging and page me if it catches fire" 
 > **Cave edition:** Finger hold key. Mouth make words. Finger let go. Words appear.
 > No cloud see words. CPU already awake. GPU want fight? Race. Loser go home.
 
-<p align="center"><img src="docs/core.png" width="820" alt="Core: Standing by, the active model's cover, shortcut, device, and the last dictations with the shape of each one"></p>
+<p align="center"><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/core.png">
+  <img src="docs/core.webp" width="820" alt="Core, moving: hold the key and your voice fills the window, let go and the words climb out of it, switch models and the room changes color">
+</picture></p>
 
 <p align="center"><img src="docs/overlay.png" width="820" alt="The overlay in its three styles, Flow, Blocks and Orb: your voice while you talk on the left, the words with the time and the speed on the right"></p>
 
