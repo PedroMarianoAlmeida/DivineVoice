@@ -13,7 +13,7 @@ use std::sync::Arc;
 use super::app::{App, Page};
 use super::draw::{face, Face, Rect};
 use super::snap::Snap;
-use super::spring::{calm, unit, Spring};
+use super::spring::{calm, lerp, unit, Spring};
 use super::wave::HZ;
 use crate::dsp::{unpack, Band};
 use crate::state::{Mode, ModelStatus};
@@ -211,28 +211,47 @@ impl App {
     pub fn lay_words(&mut self, wave: Rect, bw: f32) {
         if self.talk.lay == bw || self.talk.said.is_empty() { return; }
         let said = self.talk.said.clone();
-        let n = said.chars().count() as f32;
+        let (n, all) = (said.chars().count() as f32, said.encode_utf16().count().max(1) as f32);
         let width = (bw * 0.66).clamp(300.0, 900.0);
         let room = wave.y + wave.h * 0.12 - 40.0;
         let mut fs = ((if n < 40.0 { 92.0 } else if n < 90.0 { 60.0 } else { 50.0 }) * bw / 1200.0).clamp(36.0, 92.0);
         while fs > 15.0 && self.pen.size(&said, WORDS(fs), width).1 > room { fs -= 2.0; }
-        let (mut at, mut c, mut v, mut dips) = (0_u32, 0.0_f32, vec![], vec![]);
-        let count = said.split(' ').count();
+        let (mut v, mut dips) = (vec![], vec![]);
+        let parts = pieces(&said);
+        let count = parts.len();
         let gap = (420.0 / count.max(1) as f32).min(34.0);
-        for (i, w) in said.split(' ').enumerate() {
+        for (i, (at, w)) in parts.into_iter().enumerate() {
             let len = w.encode_utf16().count() as u32;
             let r = self.pen.letters(&said, WORDS(fs), width, at, at + len).shift(40.0, 40.0);
-            at += len + 1;
-            let chars = w.chars().count() as f32;
-            let u = (c + chars * 0.5) / n.max(1.0);
-            c += chars + 1.0;
-            if w.is_empty() { continue; }
-            v.push(Word { s: w.into(), r, from: (wave.x + u * wave.w - r.cx(), wave.cy() - r.cy()), at: i as f32 * gap });
-            dips.push((u, chars / n.max(1.0) * 0.62, i as f32 * gap));
+            let u = (at as f32 + len as f32 * 0.5) / all;
+            v.push(Word { s: w, r, from: (wave.x + u * wave.w - r.cx(), wave.cy() - r.cy()), at: i as f32 * gap });
+            dips.push((u, len as f32 / all * 0.62, i as f32 * gap));
         }
         let k = &mut self.talk;
         (k.words, k.dips, k.size, k.lay) = (v, dips, fs, bw);
     }
+}
+
+/// What flies on its own: words, each with where it starts (UTF-16). Chinese and Japanese
+/// don't put spaces between them, so there it's every character; one long lump wouldn't wrap.
+pub fn pieces(s: &str) -> Vec<(u32, String)> {
+    let mut v: Vec<(u32, String)> = vec![];
+    let (mut at, mut glued) = (0, false);
+    for c in s.chars() {
+        let alone = matches!(c as u32, 0x2E80..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFF60 | 0x20000..=0x3FFFF);
+        if c.is_whitespace() { glued = false; }
+        else if glued && !alone { if let Some(l) = v.last_mut() { l.1.push(c); } }
+        else { v.push((at, c.to_string())); glued = !alone; }
+        at += c.len_utf16() as u32;
+    }
+    v
+}
+
+/// A word on its way from the wave to its line, `q` 0..1: how much of the distance is left, and how squashed it is.
+pub fn climb(q: f32) -> ((f32, f32), f32, f32) {
+    let q = bezier(0.2, 0.75, 0.25, 1.0, unit(q));
+    if q < 0.45 { let z = q / 0.45; ((lerp(1.0, 0.3, z), lerp(1.0, 0.12, z)), lerp(0.16, 0.82, z), lerp(0.5, 1.12, z)) }
+    else { let z = (q - 0.45) / 0.55; ((lerp(0.3, 0.0, z), lerp(0.12, 0.0, z)), lerp(0.82, 1.0, z), lerp(1.12, 1.0, z)) }
 }
 
 #[allow(non_snake_case)]
@@ -244,4 +263,26 @@ pub fn bezier(x1: f32, y1: f32, x2: f32, y2: f32, x: f32) -> f32 {
     let (mut lo, mut hi) = (0.0, 1.0);
     for _ in 0..18 { let m = (lo + hi) * 0.5; if f(x1, x2, m) < x { lo = m } else { hi = m } }
     f(y1, y2, unit((lo + hi) * 0.5))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_know_where_they_start() {
+        let v = |s: &str| pieces(s).into_iter().map(|(a, w)| format!("{a}{w}")).collect::<Vec<_>>().join("|");
+        assert_eq!(v("the  leftmost child."), "0the|5leftmost|14child.");
+        assert_eq!(v("coração 😀 ok"), "0coração|8😀|11ok"); // UTF-16: the face is two
+        assert_eq!(v("今日はGPUだ"), "0今|1日|2は|3GPU|6だ");
+        assert_eq!(v(""), "");
+    }
+
+    #[test]
+    fn a_word_starts_in_the_wave_and_ends_on_its_line() {
+        let (g, ..) = climb(0.0);
+        assert!((g.0 - 1.0).abs() < 0.001 && (g.1 - 1.0).abs() < 0.001);
+        let (g, sx, sy) = climb(1.0);
+        assert!(g.0.abs() < 0.001 && g.1.abs() < 0.001 && (sx - 1.0).abs() < 0.001 && (sy - 1.0).abs() < 0.001);
+    }
 }

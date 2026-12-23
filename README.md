@@ -63,6 +63,9 @@ CPU only on Linux for now. Details in [Build ▸ Linux](#linux).
 - **Output:** Paste, Paste plain (terminals), Unicode, or **Type**: real HID
   scancodes via [Interception](https://github.com/oblitum/Interception), which
   survives Parsec and hardware KVMs.
+- **A bar over the taskbar** while you talk: your voice, live, then the words climbing out of
+  it, with the time it took and the speed. Clicks go through it, it never takes the keyboard.
+  Size and off switch on **Output**.
 - **A real window.** Direct2D and Rust, no WebView2. Draws nothing while you're
   not looking at it. Works from the keyboard alone, talks to screen readers,
   keeps still if you turned animations off in Windows.
@@ -124,6 +127,8 @@ device          = "cpu"         # cpu | directml | cuda
 language        = "auto"        # or "en", "pt", "ja"…
 theme           = "default"     # lain, matrix, phosphor-amber, light-sakura…
 intra_threads   = 8             # ONNX threads; default cores/2, max 8
+overlay         = true          # the bar over the taskbar while you talk (Windows)
+overlay_size    = 100           # how big, 60 to 200 percent
 history         = false         # keep recent transcripts (opt-in)
 log_level       = "info"        # "debug" also logs what you said
 files_model     = "active"      # Files tab: "active" = same as dictation, or a model id

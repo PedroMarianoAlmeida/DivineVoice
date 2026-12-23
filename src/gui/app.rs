@@ -74,12 +74,12 @@ pub enum Slot { ModelDir, Bus, Hwid, Num(&'static str) }
 pub enum Act {
     Nil, Go(Page), Detail(&'static str), Back, Send(Value), Set(&'static str, Value),
     Use(&'static str, (f32, f32)), Sure(String, Box<Act>), Pop(Rect, super::bits::Menu), Shut, Theme(String),
-    Talk, Learn, Unfold, Rail, Min, Max, Close, Edit(Slot), Step(&'static str, i64), Thumb(&'static str),
+    Talk, Learn, Unfold, Rail, Min, Max, Close, Edit(Slot), Step(&'static str, i64), Thumb(&'static str), Slide(&'static str),
     Say(&'static str), Play(u64), Bench(super::bench::Do), Metric(usize), Row(u64),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Role { Button, Tab, Radio, Switch, Field, Link, Quiet }
+pub enum Role { Button, Tab, Slider, Radio, Switch, Field, Link, Quiet }
 
 pub struct Zone { pub r: Rect, pub id: u64, pub act: Act, pub role: Role, pub label: String, pub on: Option<bool>, pub tip: String, pub off: bool }
 
@@ -90,7 +90,9 @@ pub fn uid(s: &str, n: impl Hash) -> u64 { let mut h = std::hash::DefaultHasher:
 /// What another thread tells the window.
 pub enum News { Push(String, Value), Refresh, Level(f32), Bands(Vec<Band>), Heard(String, Arc<Vec<Band>>), Tray(tray_icon::TrayIconEvent), Menu(tray_icon::menu::MenuEvent),
     /// A screen reader's finger: which zone, and press it or only stand on it.
-    Hand(u64, bool) }
+    Hand(u64, bool),
+    /// The same finger on a slider: a step up or down.
+    Step(u64, i64) }
 
 /// What only the window's owner can do.
 pub enum Deed { Hide, Min, Max }
@@ -146,6 +148,8 @@ pub struct App {
     pub scrolls: HashMap<&'static str, Scroll>,
     pub off: (f32, f32), offs: Vec<(f32, f32)>, fences: Vec<Rect>,
     pub down: Option<u64>, pub grab: Option<(&'static str, f32, f32)>,
+    /// A slider under the mouse: whose, where it starts, how long it is, what it says now.
+    pub slide: Option<(&'static str, f32, f32, i64)>,
     feel: HashMap<u64, (Spring, Spring, f64)>,
     pub focus: Option<u64>, pub tabbed: bool,
     pub hot: Option<u64>, hot_since: f64,
@@ -187,7 +191,7 @@ impl App {
             rows: look::ids().chain([super::snap::CUSTOM]).map(|id| (id, Row::new())).collect(),
             wash: vec![Wash { id: wish, p: Spring::new(1.0, 0.75, 1.0), from: (0.0, 0.0) }],
             wash_from: From(None), talk, mode: state.mode(), mouse: (-1.0, -1.0), zones: vec![], regions: vec![], scrolls: HashMap::new(), off: (0.0, 0.0), offs: vec![], fences: vec![],
-            down: None, grab: None, feel: HashMap::new(), focus: None, tabbed: false, hot: None, hot_since: 0.0, edit: None, blink: 0.0, pop: None, sure: None, toast: None,
+            down: None, grab: None, slide: None, feel: HashMap::new(), focus: None, tabbed: false, hot: None, hot_since: 0.0, edit: None, blink: 0.0, pop: None, sure: None, toast: None,
             learning: false, learn_err: None, drag: None, mics: vec![], thumbs: HashMap::new(), player: Player::default(), bench: super::bench::Bench::default(), metric: 0, since_page: 0.0,
             fresh_row: Spring::new(0.0, 0.42, 0.9), mascot: None, tall: [0.0; 4], last_detail: None, snap, state,
         };
@@ -291,6 +295,7 @@ impl App {
                 (self.tabbed, self.focus) = (true, Some(id));
                 if go { self.key(0x0D, false, false); }
             }
+            News::Step(id, d) => if let Some(Act::Slide(k)) = self.zones.iter().rev().find(|z| z.id == id && !z.off).map(|z| z.act.clone()) { self.nudge(k, d); },
             News::Tray(_) | News::Menu(_) => {} // the loop's
         }
     }
@@ -430,6 +435,7 @@ impl App {
             if let Some(s) = self.scrolls.get_mut(key) { let k = (s.max + s.view.h) / s.view.h.max(1.0); s.at.jump((at0 + (y - y0) * k).clamp(0.0, s.max)); }
         }
         if let (Some(Edit { slot, .. }), Some(d)) = (&self.edit, self.down) { if d == uid("edit", *slot) { let s = *slot; self.caret_to(s, true); } }
+        self.slid(x);
         self.point();
         self.dirty = true;
     }
@@ -450,6 +456,7 @@ impl App {
         self.down = Some(id);
         self.focus = Some(id);
         match act {
+            Act::Slide(k) => if let Some(r) = self.zones.iter().rev().find(|z| z.id == id).map(|z| z.r) { self.slide = Some((k, r.x + super::bits::KNOB, r.w - 2.0 * super::bits::KNOB, i64::MIN)); self.slid(x); }
             Act::Talk => self.mic_down(),
             // A number is there to be replaced: the first click takes all of it, the next one places the caret.
             Act::Edit(s) => { let new = self.edit.is_none(); if new { self.open_edit(s); }
@@ -461,13 +468,14 @@ impl App {
     pub fn lift(&mut self, shift: bool) {
         self.dirty = true;
         self.grab = None;
+        if let Some((k, _, _, v)) = self.slide.take() { self.down = None; self.set(k, json!(v * super::bits::scale(k))); return; }
         let Some(d) = self.down.take() else { return };
         if self.talk.held { self.mic_up(); return; }
         let hit = self.under(self.mouse.0, self.mouse.1).filter(|z| z.id == d && !z.off).map(|z| z.act.clone());
         if let Some(a) = hit { if !matches!(a, Act::Talk | Act::Edit(_) | Act::Thumb(_)) { self.act(a, shift); } }
     }
     /// The mouse was taken away mid-press.
-    pub fn lost(&mut self) { if self.talk.held { self.mic_up(); } self.down = None; self.grab = None; self.dirty = true; }
+    pub fn lost(&mut self) { if self.talk.held { self.mic_up(); } self.down = None; self.grab = None; self.slide = None; self.dirty = true; }
 
     pub fn wheel(&mut self, d: f32) {
         let (x, y) = self.mouse;
@@ -512,6 +520,7 @@ impl App {
             Act::Row(id) => { self.send(json!({ "cmd": "copy", "id": id })); self.toast = None; self.talk.copied = Some((id, self.t + 1.4)); }
             Act::Play(id) => self.play_job(id),
             Act::Bench(d) => self.bench_do(d),
+            Act::Slide(_) => {}
             Act::Metric(i) => { self.metric = i; self.since_page = self.t; }
         }
     }
@@ -536,6 +545,11 @@ impl App {
                 true
             }
             0x09 => { self.tab(!shift); true }
+            0x25 | 0x27 => {
+                let Some(k) = self.focus.and_then(|id| self.zones.iter().rev().find(|z| z.id == id && !z.off)).and_then(|z| if let Act::Slide(k) = z.act { Some(k) } else { None }) else { return false };
+                self.nudge(k, if vk == 0x27 { 1 } else { -1 });
+                true
+            }
             0x26 | 0x28 if self.pop.is_some() => { self.tab(vk == 0x28); true }
             0x0D | 0x20 if self.tabbed => {
                 let Some((r, act)) = self.focus.and_then(|id| self.zones.iter().rev().find(|z| z.id == id && !z.off)).map(|z| (z.r, z.act.clone())) else { return false };

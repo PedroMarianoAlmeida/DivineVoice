@@ -63,6 +63,9 @@ pub struct Popped { pub menu: Menu, pub at: Rect, pub open: Spring, pub items: V
 pub const LANGS: [(&str, &str); 26] = [("auto", "Auto-detect"), ("en", "English"), ("es", "Spanish"), ("fr", "French"), ("de", "German"), ("it", "Italian"), ("pt", "Portuguese"), ("nl", "Dutch"), ("pl", "Polish"), ("ru", "Russian"), ("uk", "Ukrainian"), ("tr", "Turkish"), ("el", "Greek"), ("sv", "Swedish"), ("da", "Danish"), ("fi", "Finnish"), ("no", "Norwegian"), ("cs", "Czech"), ("ro", "Romanian"), ("hu", "Hungarian"), ("ar", "Arabic"), ("hi", "Hindi"), ("ja", "Japanese"), ("ko", "Korean"), ("zh", "Chinese"), ("vi", "Vietnamese")];
 pub fn lang_name(code: &str) -> String { LANGS.iter().find(|l| l.0 == code).map_or_else(|| code.to_uppercase(), |l| l.1.to_owned()) }
 
+/// Half a slider's knob, and then some: how far past the ends you can still grab it.
+pub const KNOB: f32 = 12.0;
+
 const GROUPS: [(&str, &str); 5] = [("dark", "Dark"), ("light", "Light"), ("retro", "Phosphor"), ("extreme", "Loud"), ("a11y", "High contrast and colour blind")];
 
 /// Numbers you can set: (least, most, step, unit, now).
@@ -73,13 +76,14 @@ pub fn number(key: &str, c: &Config) -> (i64, i64, i64, &'static str, i64) {
         "min_ms" => (0, 5000, 50, "ms", c.min_ms.into()),
         "max_ms" => (1, 600, 10, "s", i64::from(c.max_ms) / 1000),
         "intra_threads" => (0, 64, 1, "", c.intra_threads as i64),
+        "overlay_size" => (60, 200, 5, "%", c.overlay_size.into()),
         "history_max" => (1, 10_000, 10, "", c.history_max as i64),
         _ => (8, 4096, 8, "", c.perf_max as i64),
     }
 }
 
 /// What one of those is in config.toml: nobody sets two minutes in milliseconds.
-fn scale(key: &str) -> i64 { if key == "max_ms" { 1000 } else { 1 } }
+pub fn scale(key: &str) -> i64 { if key == "max_ms" { 1000 } else { 1 } }
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind { Solid, Ghost, Warn, Quiet }
@@ -239,6 +243,40 @@ impl App {
         }
         w
     }
+    /// A line and a knob. It says what it is while you drag it, and writes it down when you let go.
+    pub fn slider(&mut self, x: f32, y: f32, w: f32, label: &str, key: &'static str, off: bool) {
+        let k = self.look.clone();
+        let p = self.ap();
+        let (min, max, _, unit_, v) = number(key, &self.snap.cfg);
+        let v = self.slide.filter(|s| s.0 == key).map_or(v, |s| s.3);
+        let id = uid("slider", key);
+        let (h, d) = self.feel(id);
+        let (cy, o) = (y + 17.0, if off { 0.4 } else { 1.0 });
+        let at = x + (v - min) as f32 / (max - min) as f32 * w;
+        self.pen.round(rect(x, cy - 2.5, w, 5.0), 2.5, mix(k.over, k.t1, 0.16), o);
+        self.pen.round(rect(x, cy - 2.5, at - x, 5.0), 2.5, p.cs, o);
+        // Where it starts out: a notch to come back to.
+        let home = x + (number(key, &crate::config::Config::default()).4 - min) as f32 / (max - min) as f32 * w;
+        self.pen.round(rect(home - 1.0, cy + 9.0, 2.0, 5.0), 1.0, k.t3, 0.8 * o);
+        self.pen.disc(at, cy, 8.0 + h * 1.5 - d * 1.5, k.t1, o);
+        self.pen.label(&format!("{v}{unit_}"), face(14.0, 550).tnum(), Align::Left, x + w + 22.0, cy, 0.0, k.t1, o);
+        self.zone(rect(x - KNOB, y, w + 2.0 * KNOB, 34.0), id, Role::Slider, label, Act::Slide(key)).off = off;
+    }
+    /// The mouse is at `x` with a knob in its hand.
+    pub fn slid(&mut self, x: f32) {
+        let Some((key, x0, w, was)) = self.slide else { return };
+        let (min, max, step, ..) = number(key, &self.snap.cfg);
+        let v = min + (unit((x - x0) / w) * (max - min) as f32 / step as f32).round() as i64 * step;
+        if v == was { return; }
+        self.slide = Some((key, x0, w, v));
+        self.dirty = true;
+        if key == "overlay_size" { super::hud::try_size(v as u32); }
+    }
+    pub fn nudge(&mut self, key: &'static str, d: i64) {
+        self.bump(key, d);
+        if key == "overlay_size" { super::hud::try_size(self.state.cfg.read().overlay_size); }
+    }
+
     pub fn bump(&mut self, key: &'static str, d: i64) {
         self.commit();
         let (min, max, step, _, v) = number(key, &self.snap.cfg);

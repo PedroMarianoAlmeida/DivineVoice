@@ -81,6 +81,14 @@ impl App {
         }
         y += 14.0;
         self.rule(0.0, y, w);
+        y += 20.0;
+        self.head("While you talk", 0.0, y + 10.0);
+        self.switch(0.0, y + 48.0, s.cfg.overlay, "Show your voice over the taskbar", Act::Set("overlay", json!(!s.cfg.overlay)));
+        self.over("Size", 0.0, y + 76.0);
+        self.slider(8.0, y + 96.0, 300.0, "Size of the bar over the taskbar", "overlay_size", !s.cfg.overlay);
+        y += 144.0;
+        y += self.small("A bar on the main screen: your voice while you talk; the words, the time and the speed when you let go. Clicks go through it. It stays away while this window is in front, which shows the same thing bigger.", 0.0, y, w.min(620.0)) + 20.0;
+        self.rule(0.0, y, w);
         self.typing(0.0, y + 20.0, w)
     }
     fn typing(&mut self, x: f32, y: f32, w: f32) -> f32 {

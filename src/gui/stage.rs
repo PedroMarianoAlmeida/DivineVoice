@@ -34,7 +34,7 @@ use super::draw::{face, rect, Align, Path, Pic, Rect};
 use super::look::Ink;
 use super::snap::{bytes, dev_called, dev_name};
 use super::spring::{calm, lerp, unit};
-use super::talk::{bezier, WORDS};
+use super::talk::{climb, WORDS};
 use super::tint::{mix, Rgb};
 use super::wave;
 use crate::state::{Mode, ModelStatus};
@@ -532,9 +532,8 @@ impl App {
         let words = std::mem::take(&mut self.talk.words);
         for w in &words {
             let s = ((self.t - land) * 1000.0) as f32 - w.at;
-            let q = if calm() { 1.0 } else { bezier(0.2, 0.75, 0.25, 1.0, unit(s / 430.0)) };
             if s < 0.0 && !calm() { continue; }
-            let (g, sx, sy) = if q < 0.45 { let z = q / 0.45; ((lerp(1.0, 0.3, z), lerp(1.0, 0.12, z)), lerp(0.16, 0.82, z), lerp(0.5, 1.12, z)) } else { let z = (q - 0.45) / 0.55; ((lerp(0.3, 0.0, z), lerp(0.12, 0.0, z)), lerp(0.82, 1.0, z), lerp(1.12, 1.0, z)) };
+            let (g, sx, sy) = climb(if calm() { 1.0 } else { s / 430.0 });
             self.pen.shift(w.from.0 * g.0, w.from.1 * g.1 + dy);
             self.pen.around(w.r.cx(), w.r.cy(), sx, sy, 0.0);
             self.pen.text(&w.s, WORDS(size).float(), w.r.x, w.r.y, 0.0, p.text, o);

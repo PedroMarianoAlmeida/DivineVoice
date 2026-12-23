@@ -157,6 +157,12 @@ pub struct Config {
     /// a plaintext log of everything you've ever said is a bad default.
     pub log_level: String,
 
+    /// The bar over the taskbar while you talk: your voice, then the words. Clicks
+    /// go through it. Windows only for now.
+    pub overlay: bool,
+    /// How big, in percent.
+    pub overlay_size: u32,
+
     /// Keep the last `history_max` transcripts in history.json. Opt-in, same
     /// reason as above.
     pub history: bool,
@@ -197,6 +203,8 @@ impl Default for Config {
             skip_hwids:      Vec::new(),
             fbdirector:      None,
             log_level:       "info".into(),
+            overlay:         true,
+            overlay_size:    100,
             history:         false,
             history_max:     100,
             perf_max:        64,

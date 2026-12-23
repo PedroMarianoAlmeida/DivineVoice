@@ -33,6 +33,7 @@
 //   stage   title bar, rail, hero, transport bar
 //   home / pages / bench / about    the eleven pages
 //   bits    buttons, menus, fields  player  sound out
+//   hud     the bar over the taskbar while you talk
 //   shell   Win32: the window, the loop, the tray, screen readers
 
 #![allow(clippy::too_many_arguments)] // where, how big, what colour, how much of it: that's what drawing is
@@ -44,6 +45,7 @@ mod bench;
 mod bits;
 mod draw;
 mod home;
+mod hud;
 mod look;
 mod pages;
 mod player;

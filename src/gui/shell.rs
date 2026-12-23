@@ -34,6 +34,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::app::{uid, Act, App, Cursor, Deed, News, Role, TOP};
 use super::draw::{Pen, Rect};
+use super::hud::Hud;
 use super::spring::CALM;
 use crate::config::{self, APP};
 use crate::state::{Mode, State};
@@ -62,6 +63,7 @@ thread_local! {
     static ACCESS: RefCell<Option<Adapter>> = const { RefCell::new(None) };
     static HALF: Cell<u16> = const { Cell::new(0) }; // first half of a surrogate pair
     static CAPTION: Cell<bool> = const { Cell::new(false) }; // the mouse is over a title button Windows thinks is its own
+    static HUD: RefCell<Option<Hud>> = const { RefCell::new(None) };
     static DUE: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
@@ -102,13 +104,15 @@ pub fn run(state: Arc<State>, open_at_start: bool) -> Result<()> {
         let now = (state.mode(), state.bus_connected.load(Ordering::Acquire));
         if now != shown { let bus = now.1 != shown.1; shown = now; tray_again(); if bus { with(|a| { a.stale = true; a.dirty = true; }); } }
         frame(hwnd);
+        let soon = overlay(hwnd, &state, now.0);
         deeds(hwnd);
         // Asleep unless something moves. Up four times a second anyway: somebody has to notice shutdown.
-        let wait = DUE.get().map_or(250, |d| d.saturating_duration_since(Instant::now()).as_millis().min(250) as u32);
+        let wait = DUE.get().map_or(250, |d| d.saturating_duration_since(Instant::now()).as_millis().min(250) as u32).min(soon);
         // SAFETY: waits on our own queue.
         if wait > 0 { unsafe { MsgWaitForMultipleObjectsEx(None, wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE); } }
     }
     BELL.store(0, Ordering::Release);
+    HUD.with(|h| h.borrow_mut().take());
     BRAIN.with(|b| b.borrow_mut().take());
     TRAY.with(|t| t.borrow_mut().take());
     // SAFETY: own window, own thread.
@@ -117,7 +121,7 @@ pub fn run(state: Arc<State>, open_at_start: bool) -> Result<()> {
 }
 
 /// Refresh rate of the screen the window is on.
-fn hz(hwnd: HWND) -> u32 {
+pub fn hz(hwnd: HWND) -> u32 {
     let mut m = MONITORINFOEXW::default();
     m.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
     let mut d = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
@@ -141,6 +145,7 @@ pub fn nudge() {
 fn mail(hwnd: HWND, state: &Arc<State>) {
     let news = std::mem::take(&mut *INBOX.lock());
     for n in news {
+        HUD.with(|h| if let Some(h) = h.borrow_mut().as_mut() { h.hear(&n); });
         match n {
             News::Tray(TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }) => show(hwnd),
             News::Tray(_) => {}
@@ -173,6 +178,25 @@ fn frame(hwnd: HWND) {
             if let Some(p) = page { with(|a| a.go(p, None)); }
         }
     }
+}
+
+/// The bar over the taskbar. Milliseconds until it wants to be painted again.
+fn overlay(hwnd: HWND, state: &Arc<State>, mode: Mode) -> u32 {
+    thread_local! { static SULK: Cell<Option<Instant>> = const { Cell::new(None) }; }
+    HUD.with(|h| {
+        let mut h = h.borrow_mut();
+        if !state.cfg.read().overlay { *h = None; return 250; }
+        if h.is_none() {
+            if SULK.get().is_some_and(|t| t > Instant::now()) { return 250; }
+            match Hud::new(state.clone(), hwnd) { Ok(x) => *h = Some(x), Err(e) => { warn!("overlay: {e}"); SULK.set(Some(Instant::now() + Duration::from_secs(20))); return 250; } }
+        }
+        let Some(x) = h.as_mut() else { return 250 };
+        x.mode(mode);
+        match x.turn() {
+            Ok(next) => next.unwrap_or(250),
+            Err(e) => { warn!("overlay: lost the GPU, starting over: {e}"); *h = None; 50 }
+        }
+    })
 }
 
 fn deeds(hwnd: HWND) {
@@ -428,7 +452,9 @@ const NEWS: NodeId = NodeId(6);
 struct Eyes;
 impl ActivationHandler for Eyes { fn request_initial_tree(&mut self) -> Option<TreeUpdate> { with(|a| { a.pen.listen = true; a.dirty = true; tree(a) }) } }
 struct Hands;
-impl ActionHandler for Hands { fn do_action(&mut self, r: ActionRequest) { if matches!(r.action, Action::Click | Action::Focus) { post(News::Hand(r.target.0, r.action == Action::Click)); } } }
+impl ActionHandler for Hands { fn do_action(&mut self, r: ActionRequest) {
+    if let Action::Increment | Action::Decrement = r.action { post(News::Step(r.target.0, if r.action == Action::Increment { 1 } else { -1 })); }
+    if matches!(r.action, Action::Click | Action::Focus) { post(News::Hand(r.target.0, r.action == Action::Click)); } } }
 
 /// Everything you could press, everything you could read, in reading order.
 fn tree(a: &App) -> TreeUpdate {
@@ -442,10 +468,19 @@ fn tree(a: &App) -> TreeUpdate {
     let mut seen = std::collections::HashSet::new();
     for z in a.zones[menu..].iter().rev().filter(|z| z.role != Role::Quiet && !z.label.is_empty() && z.r.w > 1.0 && z.r.h > 1.0) {
         if z.id < 16 || !seen.insert(z.id) { continue; }
-        let mut n = Node::new(match z.role { Role::Button => ARole::Button, Role::Tab => ARole::Tab, Role::Radio => ARole::RadioButton, Role::Switch => ARole::Switch, Role::Field => ARole::TextInput, Role::Link => ARole::Link, Role::Quiet => ARole::GenericContainer });
+        let mut n = Node::new(match z.role { Role::Button => ARole::Button, Role::Tab => ARole::Tab, Role::Slider => ARole::Slider, Role::Radio => ARole::RadioButton, Role::Switch => ARole::Switch, Role::Field => ARole::TextInput, Role::Link => ARole::Link, Role::Quiet => ARole::GenericContainer });
         n.set_label(z.label.clone());
         if let Some(on) = z.on.filter(|_| z.role == Role::Tab) { n.set_selected(on); } else if let Some(on) = z.on { n.set_toggled(if on { Toggled::True } else { Toggled::False }); }
         if z.role == Role::Field { if let Some(e) = &a.edit { if uid("edit", e.slot) == z.id { n.set_value(e.text.iter().collect::<String>()); } } }
+        if let Act::Slide(key) = z.act {
+            let (min, max, step, unit, v) = super::bits::number(key, &a.snap.cfg);
+            n.set_min_numeric_value(min as f64);
+            n.set_max_numeric_value(max as f64);
+            n.set_numeric_value_step(step as f64);
+            n.set_numeric_value(v as f64);
+            n.set_value(format!("{v}{unit}"));
+            if !z.off { n.add_action(Action::Increment); n.add_action(Action::Decrement); }
+        }
         if !z.tip.is_empty() && z.tip != z.label { n.set_description(z.tip.clone()); }
         if z.off { n.set_disabled(); } else { n.add_action(Action::Click); n.add_action(Action::Focus); }
         n.set_bounds(bounds(z.r));

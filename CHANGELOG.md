@@ -16,6 +16,14 @@
   the window: three layers, body, vowels and the s, from the real samples. Let
   go, a line reads through it, and each word climbs out of the piece of sound
   it came from. Every dictation keeps its shape in the list.
+- **A bar over the taskbar.** Dictate into any program and a dot comes up in
+  the middle of the main screen, opens, and your voice runs through it and
+  bends its edge. Let go: a line reads it, the words climb out, it leaves.
+  Under them: release to text in ms, how many words, and how many a second
+  the model makes at that pace. A long dictation shows its last two lines.
+  A slider on Output sets the size, and the bar shows up while you drag.
+  Clicks go through, focus stays where it was, nothing runs in between.
+  `overlay = false`, or the switch on Output, and it's gone.
 - **A mic button.** Hold it to try dictation without leaving the window.
 - **For everybody:** Tab, arrows, Enter and Esc reach everything, with a ring
   you can see. Screen readers get names, states and news. Text contrast is at

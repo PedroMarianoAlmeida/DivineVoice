@@ -38,6 +38,7 @@ use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::DirectComposition::*;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
@@ -251,6 +252,8 @@ pub struct Pen {
     d3d:    ID3D11Device,
     swap:   IDXGISwapChain2,
     door:   HANDLE,
+    /// See-through: what holds the swapchain on the window. Let go of it and the window is empty.
+    glass:  Option<(IDCompositionDevice, IDCompositionTarget, IDCompositionVisual)>,
     cx:     ID2D1DeviceContext,
     /// Baking happens over here: the main one may be behind three clips at that moment.
     side:   ID2D1DeviceContext,
@@ -283,7 +286,10 @@ const FORMAT: DXGI_FORMAT = DXGI_FORMAT_B8G8R8A8_UNORM;
 const SWAP_FLAGS: DXGI_SWAP_CHAIN_FLAG = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
 
 impl Pen {
-    pub fn new(hwnd: HWND, w: u32, h: u32, dpi: u32) -> Result<Self> {
+    pub fn new(hwnd: HWND, w: u32, h: u32, dpi: u32) -> Result<Self> { Self::make(hwnd, w, h, dpi, false) }
+    /// A window with nothing behind the ink: whatever isn't painted shows the desktop.
+    pub fn glass(hwnd: HWND, w: u32, h: u32, dpi: u32) -> Result<Self> { Self::make(hwnd, w, h, dpi, true) }
+    fn make(hwnd: HWND, w: u32, h: u32, dpi: u32, clear: bool) -> Result<Self> {
         // SAFETY: device creation by the book; every descriptor is a local that outlives its call.
         unsafe {
             let d3d = [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP].into_iter().find_map(|kind| {
@@ -294,12 +300,24 @@ impl Pen {
             let dxgi: IDXGIDevice1 = d3d.cast()?;
             let _ = dxgi.SetMaximumFrameLatency(1);
             let maker: IDXGIFactory2 = dxgi.GetAdapter()?.GetParent()?;
-            let swap: IDXGISwapChain2 = maker.CreateSwapChainForHwnd(&d3d, hwnd, &DXGI_SWAP_CHAIN_DESC1 {
+            let desc = DXGI_SWAP_CHAIN_DESC1 {
                 Width: w.max(1), Height: h.max(1), Format: FORMAT, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT, BufferCount: 2, Scaling: DXGI_SCALING_NONE,
-                SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD, AlphaMode: DXGI_ALPHA_MODE_IGNORE, Flags: SWAP_FLAGS.0 as u32, ..Default::default()
-            }, None, None)?.cast()?;
-            let _ = maker.MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
+                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT, BufferCount: 2, Scaling: if clear { DXGI_SCALING_STRETCH } else { DXGI_SCALING_NONE },
+                SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD, AlphaMode: if clear { DXGI_ALPHA_MODE_PREMULTIPLIED } else { DXGI_ALPHA_MODE_IGNORE }, Flags: SWAP_FLAGS.0 as u32, ..Default::default()
+            };
+            let (swap, glass): (IDXGISwapChain2, _) = if clear {
+                let swap = maker.CreateSwapChainForComposition(&d3d, &desc, None)?;
+                let dc: IDCompositionDevice = DCompositionCreateDevice(&dxgi)?;
+                let (on, v) = (dc.CreateTargetForHwnd(hwnd, true)?, dc.CreateVisual()?);
+                v.SetContent(&swap)?;
+                on.SetRoot(&v)?;
+                dc.Commit()?;
+                (swap.cast()?, Some((dc, on, v)))
+            } else {
+                let swap = maker.CreateSwapChainForHwnd(&d3d, hwnd, &desc, None, None)?;
+                let _ = maker.MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
+                (swap.cast()?, None)
+            };
             swap.SetMaximumFrameLatency(1)?;
             let door = swap.GetFrameLatencyWaitableObject();
 
@@ -311,7 +329,7 @@ impl Pen {
             let ink = cx.CreateSolidColorBrush(&color([0.0; 3], 1.0), None)?;
             let round = f2.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES1 { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 10.0, ..Default::default() }, None)?;
             let grain = grain(&cx)?;
-            let mut me = Self { d3d, swap, door, cx, side, f2, target: None, ink, round, grain, ty: Type::new()?, fences: vec![], turns: vec![], frame: 0, dpi: dpi as f32, fade: 1.0, rough: 1.0, every: 1, listen: false, said: vec![] };
+            let mut me = Self { d3d, swap, door, glass, cx, side, f2, target: None, ink, round, grain, ty: Type::new()?, fences: vec![], turns: vec![], frame: 0, dpi: dpi as f32, fade: 1.0, rough: 1.0, every: 1, listen: false, said: vec![] };
             me.aim()?;
             Ok(me)
         }
@@ -322,7 +340,7 @@ impl Pen {
         unsafe {
             let back: IDXGISurface = self.swap.GetBuffer(0)?;
             let t = self.cx.CreateBitmapFromDxgiSurface(&back, Some(&D2D1_BITMAP_PROPERTIES1 {
-                pixelFormat: D2D1_PIXEL_FORMAT { format: FORMAT, alphaMode: D2D1_ALPHA_MODE_IGNORE }, dpiX: self.dpi, dpiY: self.dpi,
+                pixelFormat: D2D1_PIXEL_FORMAT { format: FORMAT, alphaMode: if self.glass.is_some() { D2D1_ALPHA_MODE_PREMULTIPLIED } else { D2D1_ALPHA_MODE_IGNORE } }, dpiX: self.dpi, dpiY: self.dpi,
                 bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, ..Default::default()
             }))?;
             self.cx.SetTarget(&t);
@@ -353,7 +371,7 @@ impl Pen {
         self.fade = 1.0;
         self.said.clear();
         // SAFETY: paired with EndDraw in `end`.
-        unsafe { self.cx.BeginDraw(); self.cx.SetTransform(&Matrix3x2::identity()); self.cx.Clear(Some(&color(c, 1.0))); }
+        unsafe { self.cx.BeginDraw(); self.cx.SetTransform(&Matrix3x2::identity()); self.cx.Clear(Some(&if self.glass.is_some() { D2D1_COLOR_F::default() } else { color(c, 1.0) })); }
     }
 
     /// Err: the device is gone (driver update, GPU reset, sleep). Make another Pen.
