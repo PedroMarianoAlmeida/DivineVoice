@@ -117,8 +117,11 @@ tao = "0.37"
 wry = "0.57"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
 core-foundation = "0.10"
 core-graphics = "0.25"
+objc2 = "0.6"
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["AVCaptureDevice", "AVMediaFormat", "block2"] }
 
 # Linux: evdev + uinput are a handful of syscalls and ioctls, so libc, not a
 # crate per device type. arboard needs its Wayland backend (wlr data-control:
