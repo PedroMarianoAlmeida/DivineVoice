@@ -4,11 +4,48 @@
 
 <h1 align="center">DIVINE<i>//</i>VOICE</h1>
 
+> This fork is for macOS on Apple Silicon. The original project is
+> [layer07/DivineVoice](https://github.com/layer07/DivineVoice).
+> The Windows and Linux notes below describe the upstream project.
+
+## macOS
+
+Download the Apple Silicon ZIP from this fork's Releases page, extract it, and
+move `DivineVoice.app` to Applications. Open the app and use its menu bar icon
+to open Settings. Select a model under Models, place the cursor in another app,
+and hold the configured shortcut while speaking.
+
+DivineVoice needs Microphone, Input Monitoring, and Accessibility access for
+recording, the global shortcut, and text delivery. Grant them in System Settings
+under Privacy & Security. Quit and reopen DivineVoice after granting Input
+Monitoring. If an updated build is not recognized, remove its old Input
+Monitoring and Accessibility entries, add the app from Applications again, and
+restart it.
+
+The macOS build uses the CPU and the system WebView. The Windows floating
+overlay, HID Type mode, fbdirector, and Start at login are not available on
+macOS. Paste restores previous clipboard text when available; other clipboard
+formats are not preserved. Models are downloaded separately.
+
+The release build is ad-hoc signed and is not notarized. macOS may block it
+when first opened. Replacing an ad-hoc signed build can require granting privacy
+permissions again.
+
+To build on an Apple Silicon Mac with Rust and Xcode command-line tools:
+
+```bash
+bash scripts/package-macos.sh
+```
+
+The app is written to `target/release/DivineVoice.app`. The `--debug` option
+builds a development bundle instead.
+
+
 <p align="center"><b>Hold the shortcut. Talk. Let go. Text appears where your cursor is.</b></p>
 
 <p align="center">
-  Local push-to-talk dictation for Windows · NVIDIA Parakeet & friends on your CPU or GPU ·
-  no cloud, no account, no telemetry, no browser inside
+  Local push-to-talk dictation · NVIDIA Parakeet & friends ·
+  no cloud, no account, no telemetry
 </p>
 
 ```
@@ -180,8 +217,8 @@ cargo test
 ```
 
 ONNX Runtime links statically. On Windows the UI is [`src/gui/`](src/gui): our own window,
-Direct2D and DirectWrite, both part of Windows. Linux and macOS still get the old one, plain
-HTML/CSS/JS in `ui/` inside the system's webview, until somebody draws them theirs. Every
+Direct2D and DirectWrite, both part of Windows. Linux and macOS use the HTML/CSS/JS
+interface in `ui/` inside the system WebView. Every
 decision that can be a pure function is one, with tests.
 
 `divinevoice --sandbox bench\02_leftmost_child.mp3` opens a second window next to the one
@@ -218,8 +255,8 @@ cargo test --no-default-features
 
 ## Known limits
 
-- Windows and Linux. macOS is a contributed port (`scripts/package-macos.sh`).
-  Keyboard hotkeys only (no mouse buttons yet).
+- Keyboard hotkeys only (no mouse buttons yet). The macOS build uses CPU only and
+  does not include the Windows overlay.
 - CUDA is untested on real hardware (ours has a driver too old). DirectML on AMD /
   Intel GPUs is untested. Reports welcome.
 - Type mode is US-QWERTY ASCII. Paste restores text clipboards only.
