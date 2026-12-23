@@ -308,7 +308,7 @@ fn retry_if_down(state: &State) {
     }
 }
 
-fn clamp(mut c: Config) -> Config {
+pub fn clamp(mut c: Config) -> Config {
     c.min_ms          = c.min_ms.clamp(0, 5_000);
     c.max_ms          = c.max_ms.clamp(1_000, 600_000).max(c.min_ms + 100);
     c.paste_settle_ms = c.paste_settle_ms.clamp(0, 2_000);

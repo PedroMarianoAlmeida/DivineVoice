@@ -184,6 +184,7 @@ impl Scope {
 /// `--sandbox <clip>`: the clip plays the part of the microphone, in real time.
 fn play_tape(tape: &std::path::Path, cmds: &Receiver<Cmd>, max_ms: u32) -> Result<Take> {
     let pcm = crate::clips::decode_file(tape)?;
+    anyhow::ensure!(!pcm.is_empty(), "{} is silent, and not in the good way", tape.display());
     let (t0, mut at, mut scope) = (Instant::now(), 0, Scope::new(SR));
     loop {
         let now = (t0.elapsed().as_secs_f32() * SR as f32) as usize;

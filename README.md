@@ -22,6 +22,8 @@ you:   [holds Ctrl+Space] "deploy it to staging and page me if it catches fire" 
 
 <p align="center"><img src="docs/core.png" width="820" alt="Core: Standing by, the active model's cover, shortcut, device, and the last dictations with the shape of each one"></p>
 
+<p align="center"><img src="docs/overlay.png" width="820" alt="The overlay in its three styles, Flow, Blocks and Orb: your voice while you talk on the left, the words with the time and the speed on the right"></p>
+
 ## Get it
 
 1. Grab `DivineVoice-x.y.z-win64.zip` from **Releases**, unzip anywhere, run `divinevoice.exe`.
@@ -64,7 +66,7 @@ CPU only on Linux for now. Details in [Build ▸ Linux](#linux).
   scancodes via [Interception](https://github.com/oblitum/Interception), which
   survives Parsec and hardware KVMs.
 - **Filters:** takes out the *uh*, the *the the* and whatever words you list, before it's typed.
-  Plain rules, no AI, microseconds. Knows that *um* is a word in Portuguese. One switch and it's off.
+  Plain rules, no AI, microseconds. Knows that *um* is a word in Portuguese. One switch and it's off (Linux and macOS: in `config.toml`).
 - **A bar over the taskbar** while you talk: your voice, live, then the words climbing out of
   it, with the time it took and the speed. Clicks go through it, it never takes the keyboard.
   Three styles (**Flow**, **Blocks**, **Orb**), any color, any size, as see-through as you like:
@@ -82,6 +84,7 @@ CPU only on Linux for now. Details in [Build ▸ Linux](#linux).
   <img src="docs/benchmark.png" width="410" alt="Benchmark: a graded take, CPU against DirectML">
   <img src="docs/speed.png" width="410" alt="Speed: every model, CPU vs DirectML">
   <img src="docs/models.png" width="410" alt="Models: four downloaded, one active, more to get">
+  <img src="docs/filters.png" width="410" alt="Filters: a sentence with the uh, the the and the I I crossed out">
   <img src="docs/themes.png" width="410" alt="The theme picker: the same cover in every theme's colours">
   <img src="docs/contrast.png" width="410" alt="The high-contrast-white theme">
 </p>

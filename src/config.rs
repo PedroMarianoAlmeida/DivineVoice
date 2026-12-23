@@ -272,7 +272,8 @@ impl Config {
         let p = Self::path();
         match std::fs::read_to_string(&p) {
             Ok(s) => toml::from_str(&s)
-                .map(|c| (c, Loaded::Found))
+                // Hand edits are welcome, and hands slip: same limits as the window's.
+                .map(|c| (crate::ipc::clamp(c), Loaded::Found))
                 .unwrap_or_else(|e| (Self::default(), Loaded::Broken(e.to_string()))),
             Err(_) => {
                 let c = Self::default();
@@ -389,6 +390,18 @@ mod tests {
         assert_eq!(c.min_ms, 100);
         assert_eq!(c.max_ms, Config::default().max_ms);
         assert!(c.fbdirector.is_none());
+    }
+
+    /// Straight from somebody's editor, before the window has had a say.
+    #[test]
+    fn hand_edits_are_kept_in_bounds() {
+        let c = |s: &str| crate::ipc::clamp(toml::from_str(s).unwrap());
+        assert_eq!(c("overlay_size = 5000").overlay_size, 200);
+        assert_eq!(c("overlay_size = 0\noverlay_back = 900").overlay_size, 60);
+        assert_eq!(c("overlay_back = 900").overlay_back, 100);
+        assert_eq!(c("overlay_color = \"#FF005D\"").overlay_color.as_deref(), Some("#ff005d"));
+        assert_eq!(c("overlay_color = \"pinkish\"").overlay_color, None);
+        assert_eq!(c("filter_words = [\"  of   course \", \" \"]").filter_words, ["of course"]);
     }
 
     #[test]
