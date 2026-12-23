@@ -32,7 +32,7 @@ pub fn run(state: &State, texts: &Receiver<Transcript>) -> Result<()> {
             InjectMode::Paste => paste(&transcript.text, false, settle),
             InjectMode::PastePlain => paste(&transcript.text, true, settle),
             InjectMode::Unicode => unicode(&transcript.text, delay),
-            InjectMode::Type => bail!("Type mode is only available on Windows"),
+            InjectMode::Type => Err(anyhow!("Type mode is only available on Windows")),
         };
         let delivered = result.map(|at| (at, mode.short().to_owned())).or_else(|error| {
             warn!("{}: {error:#}; falling back to Unicode", mode.short());

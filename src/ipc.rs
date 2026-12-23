@@ -189,7 +189,8 @@ fn dispatch(state: &Arc<State>, cmd: &str, m: &Value) -> Result<Vec<String>> {
         "autostart" => {
             let on = m["on"].as_bool().ok_or_else(|| anyhow!("autostart: on"))?;
             crate::autostart::set(on)?;
-            refreshed(vec![toast("ok", if on { "starts with Windows" } else { "won't start with Windows" })])
+            let platform = if cfg!(target_os = "macos") { "at login" } else { "with Windows" };
+            refreshed(vec![toast("ok", if on { format!("starts {platform}") } else { format!("won't start {platform}") })])
         }
 
         "learn" => { hotkey::learn(); vec![] }

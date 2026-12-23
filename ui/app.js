@@ -89,6 +89,7 @@ const I = {
   refresh:  svg('<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>'),
   // a keyboard with a caret over it: where the words go
   output:   svg('<rect x="2" y="11" width="20" height="10"/><path d="M6 15h1M10 15h1M14 15h1M18 15h0M8 18h8M12 3v5M9.5 5.5 12 8l2.5-2.5"/>'),
+  overlay:  svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 14h2l2-4 2 6 2-3h2"/>'),
   // a page with a waveform on it: audio in, text out
   files:    svg('<path d="M6 2h9l5 5v15H6z"/><path d="M15 2v5h5M9.5 13v3M12 10.5v8M14.5 12v5"/>'),
   play:     svg('<path d="M7 4l13 8-13 8z"/>'),
@@ -110,6 +111,7 @@ const S = {
 
 const cfg = () => S.snap.config;
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+document.body.classList.toggle('mac-ui', IS_MAC);
 const PRIMARY = IS_MAC ? '⌘' : 'Ctrl';
 
 /// The rail: hex number, the kanji the page wears, and the line on top of it.
@@ -117,6 +119,7 @@ const PRIMARY = IS_MAC ? '⌘' : 'Ctrl';
 const PAGES = {
   general:  { name: 'Core',      jp: '核',   icon: I.core,     line: 'Hold it. <i>Say it.</i> Let go.',            view: () => viewGeneral() },
   output:   { name: 'Output',    jp: '出力', icon: I.output,   line: 'How the words <i>land.</i>',                  view: () => viewOutput() },
+  overlay:  { name: 'Overlay',   jp: '表示', icon: I.overlay,  line: 'A native overlay needs a <i>native design.</i>', view: () => viewOverlay() },
   filters:  { name: 'Filters',   jp: '整',   icon: I.advanced, line: 'Keep the words. Lose the <i>noise.</i>',      view: () => viewFilters() },
   files:    { name: 'Files',     jp: '書類', icon: I.files,    line: 'Voice notes you <i>won\'t play.</i>',         view: () => viewFiles() },
   models:   { name: 'Models',    jp: '模型', icon: I.models,   line: 'Every brain, <i>all local.</i>',               view: () => viewModels() },
@@ -131,7 +134,7 @@ const PAGES = {
 const hexOf = (id) => `0x${String(Object.keys(PAGES).indexOf(id)).padStart(2, '0')}`;
 
 const OUTPUT = [
-  { id: 'paste',       name: 'Paste',       how: `Clipboard + ${PRIMARY}V, your clipboard restored after.`, tags: ['local', 'any language', 'instant'] },
+  { id: 'paste',       name: 'Paste',       how: IS_MAC ? `Clipboard + ${PRIMARY}V. Previous clipboard text is restored when available.` : `Clipboard + ${PRIMARY}V, your clipboard restored after.`, tags: ['local', 'any language', 'instant'] },
   { id: 'unicode',     name: 'Unicode',     how: 'Posts Unicode keystrokes. Clipboard untouched.', tags: ['local', 'any language'] },
   { id: 'paste_plain', name: 'Paste plain', how: `Clipboard + ${PRIMARY}Shift+V, for terminals that support plain paste.`, tags: ['terminals', 'any language'] },
   { id: 'type',        name: 'Type · HID',  how: 'Real scancodes through the Interception driver. Survives Parsec and hardware KVMs.', tags: ['local', 'parsec', 'kvm', 'us-ascii'], hid: true, unavailable: IS_MAC },
@@ -185,7 +188,7 @@ const MODE_JP = {
 // ── shared view bits ─────────────────────────────────────────────────────
 
 const keycaps = (binding, size = '') => `<span class="keys ${size}">${
-  String(binding).split(/\+(?!$)/).map((k) => `<kbd>${esc(k)}</kbd>`).join('<span class="plus">+</span>')
+  String(binding).split(/\+(?!$)/).map((k) => `<kbd>${esc(IS_MAC && k === 'Win' ? '⌘' : k)}</kbd>`).join('<span class="plus">+</span>')
 }</span>`;
 
 /// Page head: the kanji in outline, `0x00 · CORE`, a line with one gradient
@@ -193,6 +196,7 @@ const keycaps = (binding, size = '') => `<span class="keys ${size}">${
 /// already knows the rest.
 const head = (title, sub) => {
   const p = PAGES[S.page];
+  if (IS_MAC) return `<header class="mac-page-head"><h1>${esc(title)}</h1>${when(sub, `<p>${sub}</p>`)}</header>`;
   const line = p.line ? p.line.replace(/<i>(.*?)<\/i>/, '<span class="grad">$1</span>') : esc(title);
   return `<header class="page-head"><span class="hx">${p.jp}</span><p class="hn">${hexOf(S.page)} · ${esc(p.name.toUpperCase())}</p>
     <h1>${line}</h1>${when(sub, `<p class="sub">${sub}</p>`)}</header>`;
@@ -280,10 +284,12 @@ function stageHint() {
 /// the newest transcript sits under them, because you asked us to keep it.
 function tgtBody(fresh = false) {
   const runs = (S.snap.perf?.entries || []).slice(0, 4).reverse();
-  const last = cfg().history ? S.snap.history[0] : null;
+  // `heard` arrives before injection completes. Keep it separately from
+  // history: history is optional, while the Core read-along is always live.
+  const last = S.lastHeard || (cfg().history ? S.snap.history[0]?.text : null);
   const lines = runs.map((e, i) => `<div class="ln ${fresh && i === runs.length - 1 ? 'new' : ''}"><span class="pr">❯</span> deliver --${esc(e.mode.replace('_', '-'))} · ${e.words} word${e.words === 1 ? '' : 's'} · ${(e.audio_ms / 1000).toFixed(1)}s → <b>${f1(e.total_ms)} ms</b></div>`).join('');
   return `${lines || '<div class="ln">nothing delivered yet</div>'}
-    ${when(last, () => `<div class="tx ${fresh ? 'new' : ''}">${esc(last.text)}</div>`)}
+    ${when(last, () => `<div class="tx ${fresh ? 'new' : ''}">${esc(typeof last === 'string' ? last : last.text)}</div>`)}
     <div class="ln"><span class="pr">❯</span> <span class="cur"></span></div>`;
 }
 
@@ -299,9 +305,10 @@ function stageHtml() {
       <p class="sth" id="sth">${stageHint()}</p>
       <div class="lat"><span>release → text</span><span class="big"><b class="odo" id="lat" data-odo="${lat == null ? '—' : Math.round(lat)}" data-k="lat"></b></span><span>ms</span>
         <span class="chip" title="${esc(langHint())}">${I.globe}${esc(c.language)}</span></div>
+      <div class="run-metrics" id="run-metrics">${runMetrics()}</div>
       <div class="st-foot">
         <div class="status-line"><span class="dot ${ms.cls}"></span>${esc(activeModelName())}</div>
-        <label class="switch" title="Starts in the tray when you log in. No admin, nothing outside your user."><input type="checkbox" data-act="autostart" ${S.snap.autostart ? 'checked' : ''}><i></i><span>Start at login</span></label>
+        ${when(!IS_MAC, () => `<label class="switch" title="Starts in the tray when you log in."><input type="checkbox" data-act="autostart" ${S.snap.autostart ? 'checked' : ''}><i></i><span>Start at login</span></label>`)}
       </div>
     </div>
     <div class="mic" id="mic" aria-hidden="true"><span class="wav"></span><span class="wav"></span><span class="wav"></span><span class="ring"></span>
@@ -313,6 +320,22 @@ function stageHtml() {
     </div>
   </section>`;
 }
+
+const readAlong = (text) => String(text || '').split(/(\s+)/).map((part, i) =>
+  /^\s+$/.test(part) ? esc(part) : `<span style="--word:${i}">${esc(part)}</span>`).join('');
+
+// These are measured by Rust's stopwatch, not inferred from browser timings.
+const runMetrics = () => {
+  const e = S.snap?.perf?.entries?.[0];
+  if (!e) return '<span>last run · waiting for your first dictation</span>';
+  const throughput = wps(e);
+  return `<span>last run</span><b>${e.words} words</b><b>${f1(e.inject_ms)} ms delivery</b><b>${f1(throughput)} words/s</b>`;
+};
+
+const coreReadAlong = () => {
+  if (!S.lastHeard) return '<span class="dim">Release a dictation to read it here before it lands at your cursor.</span>';
+  return readAlong(S.lastHeard);
+};
 
 /// Tiny live demos: how each output mode puts "hello world" in a window.
 const DEMO = {
@@ -339,9 +362,9 @@ function viewOutput() {
     <div class="tiles big">${tiles}</div>
     <section class="card" style="margin-top:14px">
       ${h2('Typing', '打鍵')}
-      <p class="desc">Unicode/Type speed and the Paste clipboard dance. Same knobs as Advanced.</p>
+      <p class="desc">${IS_MAC ? 'Set how long to wait before restoring clipboard text after Paste.' : 'Unicode/Type speed and the Paste clipboard dance. Same knobs as Advanced.'}</p>
       <div class="grid2">
-        ${num('type_delay_ms', c.type_delay_ms, 'ms/char', '0 = flat out · 5 = KVM-safe', 0, 100)}
+        ${when(!IS_MAC, () => num('type_delay_ms', c.type_delay_ms, 'ms/char', '0 = flat out · 5 = KVM-safe', 0, 100))}
         ${num('paste_settle_ms', c.paste_settle_ms, 'ms', 'before clipboard restore', 0, 2000)}
       </div>
     </section>`;
@@ -360,11 +383,11 @@ function viewFilters() {
       ${h2('Clean-up', '整')}
       <p class="desc">Turn this off to deliver the recognizer’s raw words exactly as heard.</p>
       <div class="row">${sw('filters', c.filters, 'Clean dictated text')}</div>
-      <div class="filter-rules ${c.filters ? '' : 'off'}">
-        <div class="row">${sw('filter_sounds', c.filter_sounds, 'Remove filler sounds')}<span class="dim">um, uh, er</span></div>
-        <div class="row">${sw('filter_stutters', c.filter_stutters, 'Collapse repeated words')}<span class="dim">the the → the</span></div>
-        <div class="row">${sw('filter_padding', c.filter_padding, 'Trim padding words')}<span class="dim">at the start/end</span></div>
-      </div>
+      <fieldset class="filter-rules ${c.filters ? '' : 'off'}" ${c.filters ? '' : 'disabled'} aria-label="Clean-up rules">
+        <div class="row">${sw('filter_sounds', c.filter_sounds, 'Remove filler sounds')}<span class="dim">um, uh, er in English</span></div>
+        <div class="row">${sw('filter_stutters', c.filter_stutters, 'Collapse repeated words')}<span class="dim">repeated short words</span></div>
+        <div class="row">${sw('filter_padding', c.filter_padding, 'Trim padding words')}<span class="dim">phrases between commas</span></div>
+      </fieldset>
     </section>
     <section class="card">
       ${h2('Your words', '語')}
@@ -375,7 +398,62 @@ function viewFilters() {
     </section>`;
 }
 
+// The native cover uses one fan feather per language for Parakeet Ultra.
+// Coordinates and alternating feathers follow gui/art.rs; SVG keeps it sharp
+// at both cover and rail sizes.
+function modelArt(id) {
+  let shapes;
+  if (id === 'parakeet-ultra') {
+    shapes = Array.from({ length: 25 }, (_, i) => {
+      const k = i / 24, bow = Math.sin(Math.PI * k);
+      const a = (0.985 + 0.53 * k) * 180, len = 74 + 36 * bow + (i % 2 ? 7 : 0), w = 6.2 + 2 * bow;
+      return `<g transform="translate(105 105) rotate(${a})"><path d="M5 0 C${len*.4} ${-w*.5} ${len*.7} ${-w*1.25} ${len-w*.7} ${-w} A${w} ${w} 0 0 1 ${len-w*.7} ${w} C${len*.7} ${w*1.25} ${len*.4} ${w*.5} 5 0Z" fill="${i % 2 ? 'var(--g1)' : 'var(--acc)'}"/><ellipse cx="${len-w*.8}" cy="0" rx="${w*.62}" ry="${w*.5}" fill="var(--wine)"/><circle cx="${len-w*.68}" r="${w*.24}" fill="var(--fg)" opacity=".6"/></g>`;
+    }).join('');
+  } else if (id === 'cohere-transcribe') {
+    shapes = Array.from({ length: 12 }, (_, i) => `<circle cx="50" cy="${98-(52-i*4)}" r="${52-i*4}" fill="${i%2 ? 'var(--wine)' : 'var(--g1)'}"/>`).join('');
+  } else if (id === 'parakeet-v3') {
+    shapes = Array.from({ length: 25 }, (_, i) => `<path d="M50 40 Q42 8 50 5 Q58 8 50 40" transform="rotate(${i*360/25} 50 50)" fill="${i%2 ? 'var(--g1)' : 'var(--acc)'}"/>`).join('') + '<circle cx="50" cy="50" r="6" fill="var(--fg)"/>';
+  } else {
+    shapes = '<path d="M10 96 C12 58 30 20 90 4 C96 50 66 86 20 86 Z" fill="var(--acc)"/><path d="M8 100 C26 66 50 36 90 4" fill="none" stroke="var(--g1)" stroke-width="3"/>';
+  }
+  return `<svg class="model-art" viewBox="0 0 100 100" aria-hidden="true">${shapes}</svg>`;
+}
+
+function coreWave(packed) {
+  const values = String(packed || '').match(/[0-9a-f]{2}/gi)?.map((x) => parseInt(x, 16) / 255) || [];
+  const frames = Math.floor(values.length / 3);
+  if (!frames) return '';
+  return `<svg class="core-wave" viewBox="0 0 180 32" preserveAspectRatio="none" aria-hidden="true">${Array.from({length: frames}, (_, i) => {
+    const h = Math.max(1.5, Math.min(1, values[i*3]*.4 + values[i*3+1]*.35 + values[i*3+2]*.5) * 28);
+    return `<path d="M${((i+.5)*180/frames).toFixed(1)} ${(32-h)/2}v${h}"/>`;
+  }).join('')}</svg>`;
+}
+
+function macCoreRows() {
+  const history = cfg().history;
+  const rows = history ? S.snap.history : (S.snap.perf?.entries || []).filter((e) => e.words > 0);
+  if (!rows.length) return '<p class="core-empty">Nothing yet. Use your shortcut in any window and say something.</p>';
+  return rows.slice(0, 30).map((e) => {
+    const perf = history ? (S.snap.perf?.entries || []).find((p) => Math.abs(p.audio_ms - e.audio_ms) < 1.5 && Math.abs(p.id - e.id) < 120000) : e;
+    return `<div class="core-row"><span class="core-when">${esc(ago(e.id))}</span><span class="core-text">${esc(history ? e.text : `${e.words} words`)}</span>${coreWave(e.wave)}<span class="core-duration">${(e.audio_ms/1000).toFixed(1)} s</span><span class="core-time">${perf ? `${Math.round(perf.total_ms)} ms` : ''}</span>${history ? `<button class="core-copy" data-act="copy" data-id="${esc(e.id)}" aria-label="Copy transcript">${I.copy}</button>` : ''}</div>`;
+  }).join('');
+}
+
+function viewMacCore() {
+  const c = cfg(), m = S.snap.model, inst = installed();
+  const langs = LANGS.map(([k,n]) => `<option value="${k}" ${c.language === k ? 'selected' : ''}>${n}</option>`).join('');
+  const models = [...(S.snap.custom_model || !inst.some((x) => x.id === S.snap.active_model) ? [`<option value="" selected disabled>${esc(activeModelName())}</option>`] : []), ...inst.map((x) => `<option value="${esc(x.id)}" ${x.id === S.snap.active_model ? 'selected' : ''}>${esc(x.name)}</option>`)].join('');
+  return `<section class="mac-hero" id="stage"><div class="mac-cover">${modelArt(S.snap.active_model)}</div>
+    <div class="mac-model-line"><b>${esc(activeModelName())}</b> on ${esc(DEV[m.device] || m.device || 'CPU')}, ${esc(LANGS.find(([id]) => id === c.language)?.[1] || c.language)}</div>
+    <div class="state" id="state">${esc(MODE_TEXT[S.snap.status.mode] || S.snap.status.mode)}</div><span id="statej" hidden></span><p class="sth" id="sth">${stageHint()}</p></section>
+    <section class="mac-strip"><div><span class="mac-label">Shortcut</span><div class="mac-controls"><div class="seg" aria-label="Shortcut mode"><button class="${c.hotkey_mode === 'hold' ? 'on' : ''}" data-act="set" data-k="hotkey_mode" data-v="hold">Hold</button><button class="${c.hotkey_mode === 'toggle' ? 'on' : ''}" data-act="set" data-k="hotkey_mode" data-v="toggle">Toggle</button></div><button class="mac-change" data-act="learn">${S.learning ? 'Cancel' : 'Change keys'}</button></div><span class="mac-hint">${S.learning ? 'Press your new shortcut. Esc cancels.' : esc(S.learnErr || (c.hotkey_mode === 'hold' ? 'Let go to send.' : 'Press to start, press to send.'))}</span></div>
+    <div><span class="mac-label">Device</span><div class="seg devs" aria-label="Device">${devices().map((d) => devBtn(d, c.device === d.device)).join('')}</div>${engineNote()}</div>
+    <div><span class="mac-label">Model and language</span><div class="mac-controls"><span class="select"><select data-model-use aria-label="Model">${models}</select></span><span class="select"><select data-key="language" aria-label="Language" title="${esc(langHint())}">${langs}</select></span></div></div></section>
+    <section class="mac-dictations"><div class="mac-dictations-head"><h2>Dictations</h2>${!c.history ? sw('history', false, 'Keep what I say') : ''}</div><div id="core-rows">${macCoreRows()}</div></section>`;
+}
+
 function viewGeneral() {
+  if (IS_MAC) return viewMacCore();
   const c = cfg();
   const learn = S.learning
     ? `<div class="learning"><span class="rec"></span>Press your new shortcut now… <span class="spacer"></span><kbd>Esc</kbd>&nbsp;cancels</div>`
@@ -385,6 +463,11 @@ function viewGeneral() {
 
   return `${head('Core', 'The words land wherever your cursor is. Nothing leaves this machine.')}
     ${stageHtml()}
+    <section class="card read-along" aria-live="polite">
+      ${h2('Released transcript', '読')}
+      <p class="desc">The final local transcript, shown while delivery completes. It is not retained unless History is on.</p>
+      <div class="read-words" id="read-words">${coreReadAlong()}</div>
+    </section>
     <div class="g2">
       <section class="card">
         ${h2('Shortcut', '鍵')}
@@ -402,6 +485,16 @@ function viewGeneral() {
       </section>
       ${engineCard()}
     </div>`;
+}
+
+function viewOverlay() {
+  const platform = IS_MAC ? 'macOS' : 'this platform';
+  return `${head('Overlay', 'The Windows taskbar overlay is intentionally not ported to WebView.')}
+    <section class="card unavailable">
+      ${h2('Not available on ' + platform, '表示')}
+      <p class="desc">The Windows overlay relies on a click-through Direct2D window. Reusing it on ${platform} would create different window-focus and input behavior, so it is disabled rather than pretending to support it.</p>
+      <p class="desc" style="margin-bottom:0">Core still shows the live microphone waveform, released transcript, delivery timing, and last-run metrics in the settings window.</p>
+    </section>`;
 }
 
 /// Core ▸ Engine: where it runs, which model, what language it listens for.
@@ -469,10 +562,11 @@ function modelCard(m) {
   return `<div class="model rim ${active ? 'active on' : ''}" data-model="${m.id}">
     <div class="model-top">
       <div class="model-id">
-        <div class="model-name">${esc(m.name)}<span class="chip">${I.globe}${esc(m.langs)}</span>
+        ${when(IS_MAC, () => `<div class="mac-model-art">${modelArt(m.id)}</div>`)}
+        <div class="mac-model-copy"><div class="model-name">${esc(m.name)}<span class="chip">${I.globe}${esc(m.langs)}</span>
           ${engChip(m.engine)}
           <span class="size">${fmtBytes(m.size)}${when(partial && !busy, ` · ${fmtBytes(m.on_disk)} here`)}</span></div>
-        <div class="model-blurb" title="${esc(m.blurb)} — ONNX export: ${esc(m.source)}">${esc(m.blurb)}</div>
+        <div class="model-blurb" title="${esc(m.blurb)} — ONNX export: ${esc(m.source)}">${esc(m.blurb)}</div></div>
       </div>
       <div class="meters">${meter('accuracy', m.accuracy)}${meter('speed', m.speed)}</div>
       <div class="model-acts"><button class="btn ghost info-btn ${S.info === m.id ? 'on' : ''}" data-act="model_info" data-id="${m.id}" title="Who made it, license, published WER, when to pick it" aria-label="details">${I.papers}</button>${actions}</div>
@@ -505,7 +599,7 @@ function viewModels() {
     ${when(available.length, () => `<div class="section-label">available to download</div>${available.map(modelCard).join('')}`)}
     </div>
     <div class="section-label">bring your own · any Parakeet, Nemotron or Cohere ONNX folder</div>
-    <div class="row"><input type="text" id="custom-dir" placeholder="C:\\path\\to\\model  (ONNX export: encoder + decoder + vocab/tokenizer)" value="${esc(custom ? cfg().model_dir : '')}" style="flex:1">
+    <div class="row"><input type="text" id="custom-dir" placeholder="${IS_MAC ? '/path/to/model' : 'C:\\path\\to\\model'} (ONNX export)" value="${esc(custom ? cfg().model_dir : '')}" style="flex:1">
       <button class="btn" data-act="model_dir">Use folder</button>
       <button class="btn ghost" data-act="open" data-what="models">${I.folder}Downloads</button></div>`;
 }
@@ -1310,13 +1404,21 @@ document.addEventListener('mouseover', (e) => {
 function viewAdvanced() {
   const c = cfg();
   const fb = c.fbdirector != null;
+  const platformControl = IS_MAC
+    ? `<section class="card"><h2>Output compatibility <b class="j">互換</b><span class="pill off">macOS</span></h2>
+        <p class="desc" style="margin-bottom:0">HID Type and the Windows Interception driver are unavailable on macOS. Use Paste for the normal path, or Unicode for apps that block pasting.</p></section>`
+    : `<section class="card">
+        <h2>Interception <b class="j">傍受</b> ${S.snap.interception ? '<span class="pill ok">driver on</span>' : `<span class="pill err">driver off</span> ${driverLink()}`}</h2>
+        <p class="desc">Hardware IDs Type must never inject through, one per line (your KVM's own HID gadget).</p>
+        <textarea data-key="skip_hwids" data-lines rows="3" placeholder="VID_1209&amp;PID_4B4D">${esc(c.skip_hwids.join('\n'))}</textarea>
+      </section>`;
   return `${head('Advanced', 'Knobs for people who read the source.')}
     <div class="cols">
       <section class="card">
         ${h2('Typing', '打鍵')}
-        <p class="desc">Unicode/Type speed and the Paste clipboard dance.</p>
+        <p class="desc">${IS_MAC ? 'Set how long to wait before restoring clipboard text after Paste.' : 'Unicode/Type speed and the Paste clipboard dance.'}</p>
         <div class="grid2">
-          ${num('type_delay_ms', c.type_delay_ms, 'ms/char', '0 = flat out · 5 = KVM-safe', 0, 100)}
+          ${when(!IS_MAC, () => num('type_delay_ms', c.type_delay_ms, 'ms/char', '0 = flat out · 5 = KVM-safe', 0, 100))}
           ${num('paste_settle_ms', c.paste_settle_ms, 'ms', 'before clipboard restore', 0, 2000)}
         </div>
       </section>
@@ -1325,18 +1427,15 @@ function viewAdvanced() {
         <p class="desc">CPU threads for ONNX Runtime ≈ your physical P-cores. Device and language live on <a class="link" data-act="page" data-page="general">Core</a>.</p>
         ${num('intra_threads', c.intra_threads, 'threads', '0 = ORT guesses · change reloads the model', 0, 64)}
       </section>
-      <section class="card">
-        <h2>Interception <b class="j">傍受</b> ${S.snap.interception ? '<span class="pill ok">driver on</span>' : `<span class="pill err">driver off</span> ${driverLink()}`}</h2>
-        <p class="desc">Hardware IDs Type must never inject through, one per line (your KVM's own HID gadget).</p>
-        <textarea data-key="skip_hwids" data-lines rows="3" placeholder="VID_1209&amp;PID_4B4D">${esc(c.skip_hwids.join('\n'))}</textarea>
-      </section>
-      <section class="card">
+      ${platformControl}
+      ${when(!IS_MAC, () => `<section class="card">
         ${h2('fbdirector bus', '転送')}
         <p class="desc">Claim the shortcut so fbdirector doesn't forward it to the remote box.</p>
         <div class="row">${sw('fbdirector', fb, 'Enabled')}
           ${when(fb, () => `${S.snap.status.bus ? '<span class="pill ok">connected</span>' : '<span class="pill warn">waiting</span>'}
             <input type="text" data-key="fbdirector" value="${esc(c.fbdirector)}" style="flex:1;width:auto">`)}</div>
-      </section>
+      </section>`)}
+      ${when(IS_MAC, '<section class="card"><h2>Start at login</h2><p class="desc" style="margin-bottom:0">Start at login is not available on macOS yet.</p></section>')}
       <section class="card wide">
         <div class="row">
           <div>${h2('Logging', '記録')}<p class="desc" style="margin:0"><span class="mono">debug</span> also logs transcript text. Applies on restart.</p></div>
@@ -1371,7 +1470,7 @@ function viewAbout() {
         <dt>models</dt><dd class="mono">${esc(s.paths.models)}</dd>
         <dt>speech model</dt><dd>${link('https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3', 'NVIDIA Parakeet TDT 0.6B')} (CC-BY-4.0) via ${link('https://github.com/altunenes/parakeet-rs', 'parakeet-rs')}</dd>
         <dt>onnx exports</dt><dd>${link('https://huggingface.co/istupakov', 'istupakov on HuggingFace')}</dd>
-        <dt>hid driver</dt><dd>${link('https://github.com/oblitum/Interception', 'Interception')} by oblitum, optional</dd>
+        <dt>output</dt><dd>${IS_MAC ? 'Paste and Unicode keystrokes on macOS' : `${link('https://github.com/oblitum/Interception', 'Interception')} by oblitum, optional`}</dd>
         <dt>type</dt><dd>${link('https://github.com/isaozler/kode-mono', 'Kode Mono')} and ${link('https://www.jetbrains.com/lp/mono/', 'JetBrains Mono')}, SIL OFL 1.1, inside the exe</dd>
       </dl>
     </section>`;
@@ -1384,7 +1483,7 @@ function viewAbout() {
 const renderNav = () => {
   const nav = $('#nav');
   if (!nav.childElementCount) {
-    nav.innerHTML = `<span class="ink" id="nink"></span>${Object.entries(PAGES).map(([id, p]) =>
+    nav.innerHTML = `<span class="ink" id="nink"></span>${(IS_MAC ? ['general', 'models', 'overlay', 'output', 'filters', 'files', 'audio', 'perf', 'bench', 'speed', 'history', 'advanced', 'about'].map((id) => [id, PAGES[id]]) : Object.entries(PAGES)).map(([id, p]) =>
       `<button class="nav-item" data-act="page" data-page="${id}" title="${esc(p.name)} · ${p.jp}">${p.icon}<span>${p.name}</span><em>${hexOf(id)}</em></button>`).join('')}`;
   }
   let on = null;
@@ -1584,6 +1683,7 @@ const stageSync = (prev) => {
   const mode = S.snap.status.mode;
   $('#app').dataset.st = mode;
   const st = $('#state');
+  if (IS_MAC) { if (st) { st.textContent = MODE_TEXT[mode] || mode; $('#sth').innerHTML = stageHint(); } SCOPE.mode = mode; if (mode !== 'recording') { SCOPE.lvT = 0; vuSet(0); } return; }
   if (!st) return;
   if (st.textContent !== (MODE_TEXT[mode] || mode)) {
     st.textContent = MODE_TEXT[mode] || mode;
@@ -1611,6 +1711,31 @@ const vuSet = (v) => {
 // The state word drops its glitch class when the glitch is over.
 document.addEventListener('animationend', (e) => { if (e.target.id === 'state') e.target.classList.remove('swap'); });
 
+function macDock() {
+  const bar = $('#bar'), e = S.snap.perf?.entries?.[0], mode = S.snap.status.mode;
+  if (!$('#dock-wave')) bar.innerHTML = `<div class="dock-mic" aria-hidden="true">${I.audio}</div><div class="dock-main"><div class="dock-line" aria-live="polite"><b id="dock-state"></b><span id="dock-text"></span></div><span id="dock-details" class="dock-details"></span><canvas id="dock-wave" aria-hidden="true"></canvas></div><div class="dock-metric"><strong id="dock-ms"></strong><span>ms to text</span></div><div class="dock-model"><span id="dock-art"></span><span><b id="dock-model-name"></b><small id="dock-model-device"></small></span></div>`;
+  $('#dock-state').textContent = MODE_TEXT[mode] || mode;
+  $('#dock-text').textContent = S.lastHeard || '';
+  $('#dock-ms').textContent = e ? Math.round(e.total_ms) : '—';
+  $('#dock-details').textContent = e ? `${e.words} words · ${f1(e.inject_ms)} ms delivery · ${f1(wps(e))} words/s` : '';
+  $('#dock-model-name').textContent = activeModelName();
+  $('#dock-model-device').textContent = DEV[S.snap.model.device] || S.snap.model.device || '';
+  const art = $('#dock-art');
+  if (art.dataset.model !== String(S.snap.active_model)) { art.dataset.model = String(S.snap.active_model); art.innerHTML = modelArt(S.snap.active_model); }
+  drawDockWave();
+}
+function drawDockWave() {
+  const cv = $('#dock-wave'); if (!cv) return;
+  const r = cv.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1);
+  if (!r.width || !r.height) return;
+  if (cv.width !== Math.round(r.width*d) || cv.height !== Math.round(r.height*d)) { cv.width = Math.round(r.width*d); cv.height = Math.round(r.height*d); }
+  const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, r.width, r.height);
+  x.strokeStyle = COL.acc; x.lineWidth = 2; x.lineCap = 'round';
+  const bands = SCOPE.bands, count = Math.max(1, bands.length), step = r.width / count;
+  if (!bands.length) { x.globalAlpha = .45; x.beginPath(); x.moveTo(0, r.height/2); x.lineTo(r.width, r.height/2); x.stroke(); x.globalAlpha = 1; return; }
+  for (let i = 0; i < count; i++) { const b = bands[i], h = b ? Math.max(2, Math.min(1, b[0]*.4+b[1]*.35+b[2]*.5)*r.height*.85) : 2; x.beginPath(); x.moveTo((i+.5)*step, (r.height-h)/2); x.lineTo((i+.5)*step, (r.height+h)/2); x.stroke(); }
+}
+
 const renderChrome = () => {
   if (!S.snap) return;
   const s = S.snap, c = cfg(), ms = modelState(), mode = s.status.mode;
@@ -1633,6 +1758,11 @@ const renderChrome = () => {
     <span class="tb-mode ${mode}"><i></i>${esc(MODE_TEXT[mode] || mode)}<b>${MODE_JP[mode]?.[0] || ''}</b></span>`;
   void dotCls;
 
+  if (IS_MAC) {
+    $('#nav-foot').innerHTML = `<span class="mac-label">Downloaded</span><div class="mac-covers">${installed().map((m) => `<button data-act="model_use" data-id="${esc(m.id)}" aria-label="Use ${esc(m.name)}" title="${esc(m.name)}" class="${m.id === s.active_model ? 'on' : ''}">${modelArt(m.id)}</button>`).join('')}</div>`;
+    macDock();
+    return;
+  }
   $('#nav-foot').innerHTML = `
     <span class="label">push-to-talk · ${esc(c.hotkey_mode)}</span>
     ${keycaps(c.hotkey, 'small')}
@@ -1695,6 +1825,7 @@ const ON = {
   mics:  (d) => { S.mics = d; render(); toast('info', `${d.length} input device${d.length === 1 ? '' : 's'} found`); },
   status: (d) => {
     const prev = S.snap.status?.mode;
+    if (IS_MAC && d.mode === 'recording' && prev !== 'recording') SCOPE.bands = [];
     S.snap.status = d;
     stageSync(prev);
     renderChrome();
@@ -1734,6 +1865,7 @@ const ON = {
     S.snap.history = [e, ...S.snap.history].slice(0, cfg().history_max);
     S.freshHist = e.id;
     if (S.page === 'history') render();
+    else if (IS_MAC && S.page === 'general') { const rows = $('#core-rows'); if (rows) rows.innerHTML = macCoreRows(); }
     else if (S.page === 'general') { const b = $('#tgt-body'); if (b) b.innerHTML = tgtBody(true); }
   },
   toast: (d) => toast(d.kind, d.msg),
@@ -1747,9 +1879,19 @@ const ON = {
     if (S.snap?.status.mode !== 'recording' || !Array.isArray(bands)) return;
     SCOPE.bands.push(...bands);
     SCOPE.bands = SCOPE.bands.slice(-72);
+    if (IS_MAC) drawDockWave();
   },
   heard: (d) => {
     if (Array.isArray(d?.wave)) SCOPE.bands = d.wave.slice(-72);
+    if (typeof d?.text !== 'string') return;
+    S.lastHeard = d.text;
+    if (IS_MAC) macDock();
+    if (S.page === 'general') {
+      const words = document.getElementById('read-words');
+      if (words) words.innerHTML = coreReadAlong();
+      const target = document.getElementById('tgt-body');
+      if (target) target.innerHTML = tgtBody(true);
+    }
   },
 
   // ── benchmark ──
@@ -1812,11 +1954,13 @@ const ON = {
     S.snap.perf = d;
     // Don't yank the table out from under someone typing in perf_max.
     if (S.page === 'perf' && !document.activeElement?.matches('input')) render();
+    if (IS_MAC && S.page === 'general') { const rows = $('#core-rows'); if (rows) rows.innerHTML = macCoreRows(); }
     // Core: the new run lands in the window, the odometer rolls to it.
     if (S.page === 'general') {
       const b = $('#tgt-body'); if (b) b.innerHTML = tgtBody(true);
       const lat = $('#lat'), v = d.entries[0]?.total_ms;
       if (lat && v != null) { lat.dataset.odo = String(Math.round(v)); decorate($('#stage')); }
+      const metrics = document.getElementById('run-metrics'); if (metrics) metrics.innerHTML = runMetrics();
     }
     renderChrome();
   },
@@ -2089,7 +2233,7 @@ const ctxHtml = () => {
     ${item('bench_go', `${I.bench}Benchmark this setup`)}
     ${when(last, () => item('copy', `${I.copy}Copy last transcript`, `data-id="${last.id}"`))}
     ${item('open', `${I.folder}Open logs`, 'data-what="logs"')}
-    ${item('autostart_flip', `<i class="ctx-dot ${s.autostart ? 'on' : ''}"></i>Start with Windows`)}
+    ${when(!IS_MAC, () => item('autostart_flip', `<i class="ctx-dot ${s.autostart ? 'on' : ''}"></i>Start at login`))}
     <div class="ctx-sep"></div>
     ${item('win_min', 'Minimise to tray', '', 'Esc')}
     ${item('win_close', 'Close to tray', '', 'Alt+F4')}`;
