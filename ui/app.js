@@ -109,6 +109,8 @@ const S = {
 };
 
 const cfg = () => S.snap.config;
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+const PRIMARY = IS_MAC ? '⌘' : 'Ctrl';
 
 /// The rail: hex number, the kanji the page wears, and the line on top of it.
 /// `line` is HTML we wrote, never user data: the <i> becomes the gradient word.
@@ -129,10 +131,10 @@ const PAGES = {
 const hexOf = (id) => `0x${String(Object.keys(PAGES).indexOf(id)).padStart(2, '0')}`;
 
 const OUTPUT = [
-  { id: 'paste',       name: 'Paste',       how: 'Clipboard + Ctrl+V, your clipboard restored after.', tags: ['local', 'any language', 'instant'] },
-  { id: 'unicode',     name: 'Unicode',     how: 'Types each character via SendInput. Clipboard untouched.', tags: ['local', 'any language'] },
-  { id: 'paste_plain', name: 'Paste plain', how: 'Clipboard + Ctrl+Shift+V, for terminals that think Ctrl+V means something.', tags: ['terminals', 'any language'] },
-  { id: 'type',        name: 'Type · HID',  how: 'Real scancodes through the Interception driver. Survives Parsec and hardware KVMs.', tags: ['local', 'parsec', 'kvm', 'us-ascii'], hid: true },
+  { id: 'paste',       name: 'Paste',       how: `Clipboard + ${PRIMARY}V, your clipboard restored after.`, tags: ['local', 'any language', 'instant'] },
+  { id: 'unicode',     name: 'Unicode',     how: 'Posts Unicode keystrokes. Clipboard untouched.', tags: ['local', 'any language'] },
+  { id: 'paste_plain', name: 'Paste plain', how: `Clipboard + ${PRIMARY}Shift+V, for terminals that support plain paste.`, tags: ['terminals', 'any language'] },
+  { id: 'type',        name: 'Type · HID',  how: 'Real scancodes through the Interception driver. Survives Parsec and hardware KVMs.', tags: ['local', 'parsec', 'kvm', 'us-ascii'], hid: true, unavailable: IS_MAC },
 ];
 
 /// Engine chip text + what it means, for the hover.
@@ -299,7 +301,7 @@ function stageHtml() {
         <span class="chip" title="${esc(langHint())}">${I.globe}${esc(c.language)}</span></div>
       <div class="st-foot">
         <div class="status-line"><span class="dot ${ms.cls}"></span>${esc(activeModelName())}</div>
-        <label class="switch" title="Starts in the tray when you log in. No admin, nothing outside your user."><input type="checkbox" data-act="autostart" ${S.snap.autostart ? 'checked' : ''}><i></i><span>Start with Windows</span></label>
+        <label class="switch" title="Starts in the tray when you log in. No admin, nothing outside your user."><input type="checkbox" data-act="autostart" ${S.snap.autostart ? 'checked' : ''}><i></i><span>Start at login</span></label>
       </div>
     </div>
     <div class="mic" id="mic" aria-hidden="true"><span class="wav"></span><span class="wav"></span><span class="wav"></span><span class="ring"></span>
@@ -314,9 +316,9 @@ function stageHtml() {
 
 /// Tiny live demos: how each output mode puts "hello world" in a window.
 const DEMO = {
-  paste:       '<span class="pr">❯</span> <span class="d-paste">hello world</span><br><span class="dim">ctrl+v</span>',
-  unicode:     '<span class="pr">❯</span> <span class="d-type">hello world</span><span class="d-cur"></span><br><span class="dim">sendinput</span>',
-  paste_plain: '<span class="pr">PS&gt;</span> <span class="d-paste">hello world</span><br><span class="dim">ctrl+shift+v</span>',
+  paste:       `<span class="pr">❯</span> <span class="d-paste">hello world</span><br><span class="dim">${PRIMARY.toLowerCase()}v</span>`,
+  unicode:     '<span class="pr">❯</span> <span class="d-type">hello world</span><span class="d-cur"></span><br><span class="dim">unicode key events</span>',
+  paste_plain: `<span class="pr">❯</span> <span class="d-paste">hello world</span><br><span class="dim">${PRIMARY.toLowerCase()}shift+v</span>`,
   type:        '<span class="d-hid">0x23 0x12 0x26 0x26 0x18 0x39 0x11 0x18 0x13 0x26 0x20</span><span class="d-type">hello world</span>',
 };
 const OUT_JP = { paste: '貼付', unicode: '文字', paste_plain: '素貼', type: '打鍵' };
@@ -324,11 +326,11 @@ const OUT_JP = { paste: '貼付', unicode: '文字', paste_plain: '素貼', type
 function viewOutput() {
   const c = cfg();
   const tiles = OUTPUT.map((o) => {
-    const hidOff = o.hid && !S.snap.interception;
-    return `<button class="tile rim ${c.inject_mode === o.id ? 'on' : ''}" data-act="set" data-k="inject_mode" data-v="${o.id}">
+    const hidOff = o.hid && (o.unavailable || !S.snap.interception);
+    return `<button class="tile rim ${c.inject_mode === o.id ? 'on' : ''}" data-act="set" data-k="inject_mode" data-v="${o.id}" ${o.unavailable ? 'disabled title="Not available on macOS"' : ''}>
       <span class="radio"></span>
       <span class="t-name">${esc(o.name)} <b>${OUT_JP[o.id] || ''}</b>${when(o.hid, hidOff ? '<span class="pill err">driver off</span>' : '<span class="pill ok">driver on</span>')}</span>
-      <span class="t-how">${esc(o.how)}${when(hidOff, () => ` Without the driver it falls back to Unicode. ${driverLink()}`)}</span>
+      <span class="t-how">${esc(o.how)}${when(hidOff, () => o.unavailable ? ' Type mode is not available on macOS; use Paste or Unicode.' : ` Without the driver it falls back to Unicode. ${driverLink()}`)}</span>
       <span class="demo" aria-hidden="true">${DEMO[o.id] || ''}</span>
       <span class="t-tags">${o.tags.map((t) => `<span class="chip">${t}</span>`).join('')}</span>
     </button>`;
@@ -519,7 +521,7 @@ function viewAudio() {
   return `${head('Audio', 'Which mic, and how long a clip must be before we bother.')}
     <section class="card">
       ${h2('Microphone', 'マイク')}
-      <p class="desc">Pinned by name, so Windows reshuffling its default device can't hijack you. Unplugged? We fall back to the default.</p>
+      <p class="desc">Pinned by name, so a default-device change cannot hijack you. Unplugged? We fall back to the system default.</p>
       <div class="row">${select('input_device', opts, 'flex:1')}
         <button class="btn ghost" data-act="mics">${I.refresh}Rescan</button></div>
       <span class="label" style="display:block;margin-top:16px">level<b>音量</b> <span class="dim" style="letter-spacing:0;text-transform:none;font-weight:500">· hold ${keycaps(c.hotkey, 'small')} to see it move</span></span>
