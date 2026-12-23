@@ -273,8 +273,8 @@ pub fn run(state: Arc<State>, open_at_start: bool) -> Result<()> {
 
 fn hotkey_learn_abort() { crate::hotkey::cancel_learn() }
 
-/// Fixed window size, in logical px. Not resizable, not maximisable. A tall
-/// page scrolls inside itself; the crown, the rail and the bar never move.
+/// Initial window size, in logical pixels. macOS may resize the window; the
+/// other WebView shells keep their existing fixed size.
 pub const WIN_W: f64 = 1200.0;
 pub const WIN_H: f64 = 780.0;
 
@@ -307,13 +307,14 @@ fn build_settings(
     let window = WindowBuilder::new()
         .with_title(APP)
         .with_inner_size(tao::dpi::LogicalSize::new(WIN_W, WIN_H))
-        .with_resizable(false)
-        .with_maximizable(false)
+        .with_resizable(cfg!(target_os = "macos"))
+        .with_maximizable(cfg!(target_os = "macos"))
         .with_decorations(cfg!(target_os = "macos"));
     #[cfg(target_os = "windows")]
     let window = window.with_undecorated_shadow(true);
     #[cfg(target_os = "macos")]
-    let window = window.with_has_shadow(true)
+    let window = window.with_min_inner_size(tao::dpi::LogicalSize::new(1100.0, 700.0))
+        .with_has_shadow(true)
         .with_titlebar_transparent(true)
         .with_title_hidden(true)
         .with_fullsize_content_view(true);

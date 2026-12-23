@@ -2349,7 +2349,7 @@ document.addEventListener('keydown', (e) => {
 // The spark canvas, and the first theme paint before the first frame (not
 // after hello: localStorage remembers what Rust will say).
 FX.cv = $('#fx'); FX.x = FX.cv.getContext('2d'); FX.size();
-addEventListener('resize', FX.size);
+addEventListener('resize', () => { FX.size(); if (IS_MAC && S.snap) drawDockWave(); });
 paint(pref.get('dv.theme', 'default'));
 document.fonts?.ready.then(() => { if (S.snap) { segSnap($('#page')); decorate($('#page')); renderNav(); } });
 
