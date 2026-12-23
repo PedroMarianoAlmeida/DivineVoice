@@ -518,6 +518,20 @@ pub fn view(state: &State) -> Value {
     })
 }
 
+/// The same three things for the native window, without the trip through JSON.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn shelf(state: &State) -> (Vec<Job>, String, bool) {
+    let (order, fmt, headers) = { let c = state.cfg.read(); (c.files_order, c.files_format, c.files_headers) };
+    let f = state.files.lock();
+    let list = ordered(&f.jobs, order);
+    let on = f.running && f.jobs.iter().any(|j| j.active() || j.phase == Phase::Queued);
+    (list.iter().map(|j| Job { segs: Vec::new(), ..(*j).clone() }).collect(), render(&list, fmt, headers), on)
+}
+
+/// Where a job's audio lives, for the native window's play button.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn path_of(state: &State, id: u64) -> Option<PathBuf> { state.files.lock().jobs.iter().find(|j| j.id == id).map(|j| j.path.clone()) }
+
 pub fn push(state: &State) { ui::push("files", &view(state)); }
 
 /// The finished jobs in merge order, cloned out of the lock.
@@ -604,6 +618,7 @@ pub fn reveal(state: &State, id: u64) -> Result<()> {
 }
 
 /// The original audio, for the page's ▶ (served at dv://…/file/<id>).
+#[cfg_attr(windows, allow(dead_code))]
 pub fn audio(state: &State, id: u64) -> Option<(Vec<u8>, &'static str)> {
     let path = state.files.lock().jobs.iter().find(|j| j.id == id).map(|j| j.path.clone())?;
     let mime = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {

@@ -5,7 +5,7 @@
  * Version: @(#)dsp.rs 0.6.0 2026
  *
  * Description: The Whole Signal Department.
- *              Two pure functions. Downmix: average the channels. Resample:
+ *              Pure functions. Downmix: average the channels. Resample:
  *              boxcar when shrinking, straight line when growing. Old way kept
  *              every third sample and prayed. Prayer is not DSP.
  *
@@ -38,6 +38,53 @@ pub fn downmix<'a>(interleaved: &'a [f32], channels: usize) -> impl Iterator<Ite
     interleaved
         .chunks_exact(ch)
         .map(move |frame| frame.iter().sum::<f32>() / ch as f32)
+}
+
+/// Body, vowels, sibilants: how loud each is, 0..1.
+pub type Band = [f32; 3];
+
+/// Turns samples into the picture of a voice: a [`Band`] every 10 ms. Two
+/// one-pole filters and a sum, on the recording thread, never in the audio
+/// callback. Feed it whatever has arrived; it remembers where it was.
+pub struct Bands { low: f32, mid: f32, a: f32, b: f32, sum: [f32; 3], n: usize, per: usize }
+
+impl Bands {
+    pub fn new(rate: u32) -> Self {
+        let pole = |hz: f32| 1.0 - (-std::f32::consts::TAU * hz / rate.max(1) as f32).exp();
+        Self { low: 0.0, mid: 0.0, a: pole(350.0), b: pole(2600.0), sum: [0.0; 3], n: 0, per: (rate as usize / 100).max(1) }
+    }
+
+    pub fn feed(&mut self, x: &[f32], out: &mut Vec<Band>) {
+        for &s in x {
+            self.low += (s - self.low) * self.a;
+            self.mid += (s - self.mid) * self.b;
+            let v = [self.low, self.mid - self.low, s - self.mid];
+            for (acc, v) in self.sum.iter_mut().zip(v) { *acc += v * v; }
+            self.n += 1;
+            if self.n == self.per {
+                // Sibilants are quiet on a meter and loud in the ear: lift them.
+                let gain = [1.0, 1.5, 2.6];
+                out.push([0, 1, 2].map(|k| loud((self.sum[k] / self.n as f32).sqrt() * gain[k])));
+                (self.sum, self.n) = ([0.0; 3], 0);
+            }
+        }
+    }
+}
+
+/// An RMS as a height: -54 dB is nothing, -14 dB fills it.
+fn loud(rms: f32) -> f32 { ((20.0 * rms.max(1e-6).log10() + 54.0) / 40.0).clamp(0.0, 1.0).powf(1.35) }
+
+/// Squeeze a clip's bands into `n` columns of two hex digits each, for history.json.
+pub fn pack(e: &[Band], n: usize) -> String {
+    let n = n.min(e.len());
+    (0..n).flat_map(|i| {
+        let peak = e[i * e.len() / n..((i + 1) * e.len() / n).max(i * e.len() / n + 1)].iter().fold([0.0_f32; 3], |m, b| [0, 1, 2].map(|k| m[k].max(b[k])));
+        peak.map(|v| format!("{:02x}", (v * 255.0) as u8))
+    }).collect()
+}
+pub fn unpack(s: &str) -> Vec<Band> {
+    let v: Vec<f32> = s.as_bytes().chunks_exact(2).filter_map(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok()).map(|b| f32::from(b) / 255.0).collect();
+    v.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()
 }
 
 /// Resample mono `x` from `from` Hz to `to` Hz.
@@ -105,6 +152,43 @@ pub fn split_at_quiet(x: &[f32], max: usize, look: usize, win: usize) -> Vec<std
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One second of a sine at `hz`, as bands.
+    fn tone(hz: f32) -> Vec<Band> {
+        let x: Vec<f32> = (0..48_000).map(|i| 0.3 * (std::f32::consts::TAU * hz * i as f32 / 48_000.0).sin()).collect();
+        let (mut b, mut out) = (Bands::new(48_000), Vec::new());
+        for part in x.chunks(441) { b.feed(part, &mut out); } // arrives in lumps, like it does from a driver
+        out
+    }
+
+    #[test]
+    fn a_band_every_ten_ms_however_it_arrives() { assert_eq!(tone(440.0).len(), 100); }
+
+    #[test]
+    fn low_sounds_are_body_and_high_ones_are_sibilants() {
+        let (lo, hi) = (tone(110.0)[50], tone(8000.0)[50]);
+        assert!(lo[0] > lo[1] && lo[0] > lo[2], "{lo:?}");
+        assert!(hi[2] > hi[0] && hi[2] > hi[1], "{hi:?}");
+    }
+
+    #[test]
+    fn silence_is_flat_and_nothing_leaves_the_scale() {
+        let mut out = Vec::new();
+        Bands::new(16_000).feed(&[0.0; 1600], &mut out);
+        assert!(out.iter().flatten().all(|v| *v == 0.0));
+        out.clear();
+        Bands::new(16_000).feed(&[1.0, -1.0].repeat(800), &mut out);
+        assert!(out.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
+    }
+
+    #[test]
+    fn a_wave_survives_being_packed() {
+        let e = tone(440.0);
+        let back = unpack(&pack(&e, 40));
+        assert_eq!(back.len(), 40);
+        assert!(unpack(&pack(&[], 40)).is_empty());
+        assert!(unpack("not hex at all, ü").len() < 40); // somebody edited history.json by hand
+    }
 
     #[test]
     fn short_audio_is_one_piece() {

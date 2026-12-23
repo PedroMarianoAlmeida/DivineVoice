@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.7.0 · unreleased
+
+**No browser inside.**
+
+- **The window is native on Windows.** Our own Win32 window, drawn with
+  Direct2D and DirectWrite. WebView2 is gone from the Windows build, and so
+  are the six processes it kept running next to a dictation tool. Linux and
+  macOS keep the webview for now.
+- **New look, from scratch.** Every model has a cover, drawn in code: a fan
+  with a plume per language, a leaf in squares for int8, rings, a ribbon. The
+  room takes the active model's colours. Switch models and the covers trade
+  places while the colour wipes across.
+- **You see your voice.** Hold the key and the bar at the bottom grows into
+  the window: three layers, body, vowels and the s, from the real samples. Let
+  go, a line reads through it, and each word climbs out of the piece of sound
+  it came from. Every dictation keeps its shape in the list.
+- **A mic button.** Hold it to try dictation without leaving the window.
+- **For everybody:** Tab, arrows, Enter and Esc reach everything, with a ring
+  you can see. Screen readers get names, states and news. Text contrast is at
+  least 4.5:1 in all 41 themes, and a test keeps it there. Animations off in
+  Windows means off here.
+- **Resizes and maximises**, down to 960x640. The sidebar folds.
+- **Quiet:** nothing is drawn while the window is in the background or closed.
+- **New icon:** five bars of a voice. The tray keeps its status light.
+- **History** entries carry the shape of the clip (`wave` in history.json).
+  Old files still load; the shape is just missing.
+- Start it twice and the second one brings up the first one's window.
+- `--sandbox [clip [file...]]`: a second instance for working on the UI.
+
 ## 0.6.0 · 2026-12-12
 
 **The settings window speaks DivineTerminal now.**

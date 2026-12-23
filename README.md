@@ -8,7 +8,7 @@
 
 <p align="center">
   Local push-to-talk dictation for Windows · NVIDIA Parakeet & friends on your CPU or GPU ·
-  no cloud, no account, no telemetry, no Electron
+  no cloud, no account, no telemetry, no browser inside
 </p>
 
 ```
@@ -20,7 +20,7 @@ you:   [holds Ctrl+Space] "deploy it to staging and page me if it catches fire" 
 > **Cave edition:** Finger hold key. Mouth make words. Finger let go. Words appear.
 > No cloud see words. CPU already awake. GPU want fight? Race. Loser go home.
 
-<p align="center"><img src="docs/core.png" width="820" alt="Core: the status stage with the mic ring, the last runs, shortcut and engine"></p>
+<p align="center"><img src="docs/core.png" width="820" alt="Core: Standing by, the active model's cover, shortcut, device, and the last dictations with the shape of each one"></p>
 
 ## Get it
 
@@ -63,16 +63,21 @@ CPU only on Linux for now. Details in [Build ▸ Linux](#linux).
 - **Output:** Paste, Paste plain (terminals), Unicode, or **Type**: real HID
   scancodes via [Interception](https://github.com/oblitum/Interception), which
   survives Parsec and hardware KVMs.
-- **Start with Windows**, 40 themes (hover = live preview), our own right-click menu.
+- **A real window.** Direct2D and Rust, no WebView2. Draws nothing while you're
+  not looking at it. Works from the keyboard alone, talks to screen readers,
+  keeps still if you turned animations off in Windows.
+- **Start with Windows**, 41 themes, all of them at 4.5:1 text contrast or better.
 - **Hard to break.** Crashed transcriber respawns, a stuck hook can't eat your
   keyboard, a GPU that dies mid-sentence re-runs it on CPU, a broken config is
   logged and left alone.
 
 <p align="center">
-  <img src="docs/benchmark.png" width="410" alt="Benchmark: a graded take and a 4-model race on CPU and DirectML">
+  <img src="docs/listening.png" width="410" alt="Listening: your voice across the window while you hold the key">
+  <img src="docs/benchmark.png" width="410" alt="Benchmark: a graded take, CPU against DirectML">
   <img src="docs/speed.png" width="410" alt="Speed: every model, CPU vs DirectML">
-  <img src="docs/models.png" width="410" alt="Models: four installed, the active one rimmed, more to download">
-  <img src="docs/themes.png" width="410" alt="Theme picker previewing phosphor-amber">
+  <img src="docs/models.png" width="410" alt="Models: four downloaded, one active, more to get">
+  <img src="docs/themes.png" width="410" alt="The theme picker: the same cover in every theme's colours">
+  <img src="docs/contrast.png" width="410" alt="The high-contrast-white theme">
 </p>
 
 ## Models
@@ -150,9 +155,14 @@ cargo build --release --no-default-features   # CPU only, smaller
 cargo test
 ```
 
-ONNX Runtime links statically. The UI is plain HTML/CSS/JS in `ui/`, baked into the
-exe and served to WebView2: no npm, no bundler. Every decision that can be a pure
-function is one, with tests.
+ONNX Runtime links statically. On Windows the UI is [`src/gui/`](src/gui): our own window,
+Direct2D and DirectWrite, both part of Windows. Linux and macOS still get the old one, plain
+HTML/CSS/JS in `ui/` inside the system's webview, until somebody draws them theirs. Every
+decision that can be a pure function is one, with tests.
+
+`divinevoice --sandbox bench\02_leftmost_child.mp3` opens a second window next to the one
+you use: that clip is the microphone, it types nowhere and hears no keys. Good for working
+on the UI.
 
 ### Linux
 
@@ -197,7 +207,8 @@ cargo test --no-default-features
 Models belong to their makers (licenses on each ⓘ). Engines by
 [parakeet-rs](https://github.com/altunenes/parakeet-rs); ONNX exports by istupakov,
 altunenes, bobNight, onnx-community. Benchmark clips: [`bench/`](bench/README.md).
-Themes from the ElectricWizard set.
+Themes from the ElectricWizard set. Type: [Geist](https://github.com/vercel/geist-font)
+([OFL](assets/fonts/OFL.txt)).
 
 ---
 

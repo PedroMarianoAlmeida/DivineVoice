@@ -107,6 +107,7 @@ pub fn rgba(m: Mode) -> Vec<u8> {
 static BIG: &[u8] = include_bytes!("../icons/mic-256.rgba");
 const _: () = assert!(BIG.len() == 256 * 256 * 4, "mic-256.rgba must be 256x256 RGBA");
 
+#[cfg_attr(windows, allow(dead_code))]
 pub fn big() -> Vec<u8> { BIG.to_vec() }
 
 fn tile(m: Mode) -> Icon { Icon::from_rgba(rgba(m), 32, 32).expect("tile is valid RGBA") }

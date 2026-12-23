@@ -91,6 +91,8 @@ pub fn run(state: &State, texts: &Receiver<Transcript>) -> Result<()> {
         let started = Instant::now();
 
         let result = match mode {
+            _ if crate::sandbox::on() => { nap(40); Ok(Instant::now()) } // nobody's cursor
+
             InjectMode::Paste      => paste(text, false, settle),
             InjectMode::PastePlain => paste(text, true,  settle),
             InjectMode::Unicode    => unicode(text, delay),

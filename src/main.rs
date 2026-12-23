@@ -34,7 +34,7 @@
 //
 //      Every Clip and Transcript carries a Stopwatch started at hotkey release.
 //
-//      ui        main thread: tao loop, tray, on-demand WebView2 settings
+//      ui        main thread: the window, drawn with Direct2D (gui/), and the tray
 //      bus       optional fbdirector handshake
 //      watchdog  un-sticks the mode byte if a stage dies mid-flight
 //
@@ -93,9 +93,16 @@ mod keymap;
 mod models;
 mod perf;
 mod race;
+mod sandbox;
 mod state;
 mod transcribe;
 mod tray;
+// Windows draws its own window (Direct2D, no browser). Linux and macOS still open
+// the page in ui/ until they get a painter of their own.
+#[cfg(target_os = "windows")]
+#[path = "gui/mod.rs"]
+mod ui;
+#[cfg(not(target_os = "windows"))]
 mod ui;
 mod wer;
 
@@ -115,6 +122,7 @@ fn main() -> Result<()> {
     match args.first().map(String::as_str) {
         None => daemon(false),
         Some("--settings") => daemon(true),
+        Some("--sandbox") => { sandbox::enter(args.get(1).map(Into::into), args.iter().skip(2).map(Into::into).collect()); daemon(true) }
         Some("models") => {
             win::attach_parent_console();
             models::CATALOGUE.iter().for_each(|s| println!("{:24} {:>8.2} GB  {:9} {:13} {}",
@@ -168,9 +176,14 @@ fn daemon(show_settings: bool) -> Result<()> {
         Loaded::Broken(e)  => error!("config.toml doesn't parse, running on defaults (file left alone): {e}"),
     }
 
-    let Some(_mutex) = win::single_instance() else {
-        warn!("another {APP} is already running — two of us would type everything twice. Bye.");
-        return Ok(());
+    let _mutex = if sandbox::on() { None } else {
+        let Some(m) = win::single_instance() else {
+            warn!("another {APP} is already running — two of us would type everything twice. Bye.");
+            #[cfg(target_os = "windows")]
+            ui::nudge();
+            return Ok(());
+        };
+        Some(m)
     };
 
     // No model = first run (or a nuked one). Open Settings so the Models page

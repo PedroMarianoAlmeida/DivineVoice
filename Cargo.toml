@@ -1,6 +1,6 @@
 [package]
 name        = "divinevoice"
-version     = "0.6.0"
+version     = "0.7.0"
 edition     = "2021"
 authors     = ["Magnus Leatti (layer07) <djleatti@gmail.com>"]
 license     = "GPL-2.0-or-later"
@@ -58,12 +58,8 @@ tracing-appender   = "0.2"
 crossbeam-channel  = "0.5"
 parking_lot        = "0.12"
 
-# UI. tao owns the main-thread event loop; the tray hangs off it; the settings
-# window is a WebView2 (preinstalled on Win10/11) that only exists while open.
-# HTML/CSS/JS are embedded with include_str! — no npm, no bundler, no node_modules
-# black hole.
-tao       = "0.37"
-wry       = "0.57"
+# The icon by the clock. The window itself needs no crate on Windows: Direct2D
+# and DirectWrite, through `windows`, below.
 tray-icon = "0.26"
 
 # Model downloads from HuggingFace. Blocking, rustls, follows the CDN redirect.
@@ -76,15 +72,48 @@ ureq = "3"
 [target.'cfg(windows)'.dependencies.windows]
 version  = "0.58"
 features = [
+    "implement",
+    "Foundation_Numerics",
     "Win32_Foundation",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
     "Win32_Security",
+    "Win32_Storage_FileSystem",
     "Win32_System_Console",
     "Win32_System_LibraryLoader",
     "Win32_System_Registry",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Ole",
+    "Win32_System_SystemServices",
     "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ]
+
+# What Narrator and NVDA read: our buttons and words as a tree they understand. The
+# versions that speak the same `windows` as we do.
+[target.'cfg(windows)'.dependencies]
+accesskit         = "0.17"
+accesskit_windows = "0.24"
+windows-core      = "0.58"
+
+# Linux and macOS still open the page in ui/ (WebKit) until they get a painter.
+[target.'cfg(not(windows))'.dependencies]
+tao = "0.37"
+wry = "0.57"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"

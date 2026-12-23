@@ -53,7 +53,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::chord::{self, Verdict};
 use crate::state::State;
 
-pub use crate::chord::{cancel_learn, learn, on_learned, set_binding, Cmd, Learned};
+pub use crate::chord::{cancel_learn, learn, on_learned, poke, set_binding, Cmd, Learned};
 
 /// Stamped into dwExtraInfo of every SendInput event WE generate, so the hook
 /// can tell our own paste chord from your fingers. ASCII "DVOX".
@@ -61,6 +61,8 @@ pub const OUR_INJECTION: usize = 0x44_56_4F_58;
 
 pub fn run(state: &State, tx: Sender<Cmd>) -> anyhow::Result<()> {
     chord::connect(tx)?;
+    // A sandbox hears no keyboard: the real one next to it already does.
+    if crate::sandbox::on() { return Ok(()); }
 
     let hook = unsafe {
         let hmod = GetModuleHandleW(None)?;

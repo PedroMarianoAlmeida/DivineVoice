@@ -54,6 +54,8 @@ pub struct Stopwatch {
     pub audio_ms:    f64,
     pub resample_ms: f64,
     pub enqueued:    Instant,
+    /// What the clip looks like, 100 a second. Shared: it goes to the window and to history.
+    pub wave:        std::sync::Arc<Vec<crate::dsp::Band>>,
 }
 
 pub struct Clip {

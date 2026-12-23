@@ -158,6 +158,13 @@ pub fn connect(tx: Sender<Cmd>) -> anyhow::Result<()> {
     TX.set(tx).map_err(|_| anyhow::anyhow!("hotkey::run called twice"))
 }
 
+/// The window's own microphone button: same command the keys would have sent.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn poke(c: Cmd) {
+    HK.store(Hk { held: Hk::unpack(HK.load(Relaxed)).held, ..Hk::default() }.pack(), Relaxed);
+    if let Some(tx) = TX.get() { let _ = tx.try_send(c); }
+}
+
 /// The live binding, for log lines.
 pub fn current() -> (Binding, bool) { (Binding::unpack(BIND.load(Relaxed)), TOGGLE.load(Relaxed)) }
 

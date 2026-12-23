@@ -580,8 +580,9 @@ pub fn run(state: &State, clips: &Receiver<Clip>, out: &Sender<Transcript>) -> R
             Ok(text) => {
                 info!("transcribed {} chars in {asr_ms} ms{}", text.chars().count(), if was_cold { " (cold)" } else { "" });
                 debug!("text: {text:?}");
+                ui::heard(&text, &sw.wave);
                 if keep {
-                    let e = state.history.push(text.clone(), sw.audio_ms as u64, asr_ms as u64, max);
+                    let e = state.history.push(text.clone(), sw.audio_ms as u64, asr_ms as u64, crate::dsp::pack(&sw.wave, 95), max);
                     ui::push("history_add", &e);
                 }
                 state.advance(Mode::Transcribing, Mode::Injecting);

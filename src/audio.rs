@@ -58,7 +58,7 @@ pub fn run(state: &State, cmds: Receiver<Cmd>, out: Sender<Clip>) -> Result<()> 
         let (min_ms, max_ms) = { let c = state.cfg.read(); (c.min_ms, c.max_ms) };
 
         match record(&cmds, max_ms, state.input_device().as_deref()) {
-            Ok((native, rate, released)) => {
+            Ok(Take { native, rate, released, wave }) => {
                 // The stopwatch starts at release; resampling is on the clock.
                 let t0 = Instant::now();
                 let pcm = dsp::resample(&native, rate, SR);
@@ -70,7 +70,7 @@ pub fn run(state: &State, cmds: Receiver<Cmd>, out: Sender<Clip>) -> Result<()> 
                 } else {
                     info!("captured {ms} ms (resample {resample_ms} ms)");
                     state.advance(Mode::Recording, Mode::Transcribing);
-                    let sw = Stopwatch { released, audio_ms: ms as f64, resample_ms, enqueued: Instant::now() };
+                    let sw = Stopwatch { released, audio_ms: ms as f64, resample_ms, enqueued: Instant::now(), wave: Arc::new(wave) };
                     out.send(Clip { pcm, sw }).map_err(|_| anyhow!("transcriber hung up"))?;
                 }
             }
@@ -107,9 +107,13 @@ fn pick_device(host: &cpal::Host, want: Option<&str>) -> Result<Device> {
         .ok_or_else(|| anyhow!("no input device at all. Is a mic plugged in?"))
 }
 
-/// Record until Stop (or max_ms). Returns native-rate mono, the rate, and the
-/// instant you let go — the zero point for every latency number in perf.rs.
-fn record(cmds: &Receiver<Cmd>, max_ms: u32, want: Option<&str>) -> Result<(Vec<f32>, u32, Instant)> {
+/// Native-rate mono, the rate, what it looks like, and the instant you let go:
+/// the zero point for every latency number in perf.rs.
+struct Take { native: Vec<f32>, rate: u32, released: Instant, wave: Vec<dsp::Band> }
+
+/// Record until Stop (or max_ms).
+fn record(cmds: &Receiver<Cmd>, max_ms: u32, want: Option<&str>) -> Result<Take> {
+    if let Some(tape) = crate::sandbox::tape() { return play_tape(tape, cmds, max_ms); }
     let host   = cpal::default_host();
     let device = pick_device(&host, want)?;
     let fmt    = device.default_input_config().context("default_input_config")?;
@@ -136,14 +140,14 @@ fn record(cmds: &Receiver<Cmd>, max_ms: u32, want: Option<&str>) -> Result<(Vec<
     let t0 = Instant::now();
     let cap = Duration::from_millis(max_ms as u64);
     let mut seen = 0usize;
+    let mut scope = Scope::new(rate);
     loop {
-        // The level for the Core scope: this thread already wakes every 50 ms,
-        // so it reads what the callback appended since last time. The
-        // callback stays dumb; the lock is held for one pass over ~50 ms of
-        // samples, microseconds.
-        let v = { let s = sink.lock(); let v = level(&s[seen.min(s.len())..]); seen = s.len(); v };
-        crate::ui::level(v);
-        match cmds.recv_timeout(Duration::from_millis(50)) {
+        // The picture for the window: this thread wakes every TICK and reads
+        // what the callback appended since last time. The callback stays dumb;
+        // the lock is held for one copy of ~25 ms of samples, microseconds.
+        let fresh = { let s = sink.lock(); let v = s[seen.min(s.len())..].to_vec(); seen = s.len(); v };
+        scope.feed(&fresh);
+        match cmds.recv_timeout(TICK) {
             Ok(Cmd::Stop) | Err(RecvTimeoutError::Disconnected) => break,
             Ok(Cmd::Start) => {} // autorepeat leaked through somehow; already recording
             Err(RecvTimeoutError::Timeout) if t0.elapsed() >= cap => {
@@ -157,7 +161,42 @@ fn record(cmds: &Receiver<Cmd>, max_ms: u32, want: Option<&str>) -> Result<(Vec<
     drop(stream);
 
     let native = std::mem::take(&mut *sink.lock());
-    Ok((native, rate, released))
+    scope.feed(&native[seen.min(native.len())..]);
+    Ok(Take { native, rate, released, wave: scope.all })
+}
+
+/// How often the window hears about the clip being recorded.
+const TICK: Duration = Duration::from_millis(25);
+
+/// Everything the window draws about a clip while it's happening.
+struct Scope { bands: dsp::Bands, all: Vec<dsp::Band> }
+
+impl Scope {
+    fn new(rate: u32) -> Self { Self { bands: dsp::Bands::new(rate), all: Vec::with_capacity(1024) } }
+    fn feed(&mut self, x: &[f32]) {
+        let had = self.all.len();
+        self.bands.feed(x, &mut self.all);
+        crate::ui::level(level(x));
+        crate::ui::bands(&self.all[had..]);
+    }
+}
+
+/// `--sandbox <clip>`: the clip plays the part of the microphone, in real time.
+fn play_tape(tape: &std::path::Path, cmds: &Receiver<Cmd>, max_ms: u32) -> Result<Take> {
+    let pcm = crate::clips::decode_file(tape)?;
+    let (t0, mut at, mut scope) = (Instant::now(), 0, Scope::new(SR));
+    loop {
+        let now = (t0.elapsed().as_secs_f32() * SR as f32) as usize;
+        let chunk: Vec<f32> = (at..now).map(|i| pcm[i % pcm.len().max(1)]).collect();
+        scope.feed(&chunk);
+        at = now;
+        match cmds.recv_timeout(TICK) {
+            Ok(Cmd::Stop) | Err(RecvTimeoutError::Disconnected) => break,
+            _ if t0.elapsed() >= Duration::from_millis(u64::from(max_ms)) => break,
+            _ => {}
+        }
+    }
+    Ok(Take { native: (0..at).map(|i| pcm[i % pcm.len().max(1)]).collect(), rate: SR, released: Instant::now(), wave: scope.all })
 }
 
 /// Loudness of a slice as 0..1 for the UI: RMS in dBFS, -60 dB (room) → 0,

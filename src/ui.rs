@@ -99,9 +99,13 @@ pub fn echo_to_stdout() { ECHO.store(true, std::sync::atomic::Ordering::Relaxed)
 /// doesn't need to — these are rare.
 pub fn push_state() { post(UserEvent::Refresh) }
 
-/// Mic level for the Core scope. Its own event, not `push`: twenty a second
+/// Mic level for the Core scope. Its own event, not `push`: forty a second
 /// is worth skipping the JSON for, and a hidden window drops it unsent.
 pub fn level(v: f32) { post(UserEvent::Level(v)) }
+
+/// The native window draws these (src/gui); the page has nowhere to put them.
+pub fn bands(_: &[crate::dsp::Band]) {}
+pub fn heard(_: &str, _: &std::sync::Arc<Vec<crate::dsp::Band>>) {}
 
 struct Settings { window: Window, view: WebView }
 

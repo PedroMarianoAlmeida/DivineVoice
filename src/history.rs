@@ -38,6 +38,10 @@ pub struct Entry {
     pub text:      String,
     pub audio_ms:  u64,
     pub asr_ms:    u64,
+    /// The clip's shape for the row's little waveform (dsp::pack). Entries from
+    /// before 0.7 have none and draw a flat line.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub wave:      String,
 }
 
 pub struct History {
@@ -56,9 +60,9 @@ impl History {
 
     pub fn list(&self) -> Vec<Entry> { self.items.lock().iter().cloned().collect() }
 
-    pub fn push(&self, text: String, audio_ms: u64, asr_ms: u64, max: usize) -> Entry {
+    pub fn push(&self, text: String, audio_ms: u64, asr_ms: u64, wave: String, max: usize) -> Entry {
         let id = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-        let e = Entry { id, text, audio_ms, asr_ms };
+        let e = Entry { id, text, audio_ms, asr_ms, wave };
         self.mutate(|v| { v.push_front(e.clone()); v.truncate(max.max(1)); });
         e
     }
