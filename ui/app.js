@@ -2272,8 +2272,8 @@ const ctxHtml = () => {
     ${item('open', `${I.folder}Open logs`, 'data-what="logs"')}
     ${when(!IS_MAC, () => item('autostart_flip', `<i class="ctx-dot ${s.autostart ? 'on' : ''}"></i>Start at login`))}
     <div class="ctx-sep"></div>
-    ${item('win_min', 'Minimise to tray', '', 'Esc')}
-    ${item('win_close', 'Close to tray', '', 'Alt+F4')}`;
+    ${item('win_min', IS_MAC ? 'Minimise' : 'Minimise to tray', '', IS_MAC ? '⌘M' : 'Esc')}
+    ${item('win_close', IS_MAC ? 'Close window' : 'Close to tray', '', IS_MAC ? '⌘W' : 'Alt+F4')}`;
 };
 
 const ctxClose = () => document.getElementById('ctx')?.remove();
@@ -2339,7 +2339,8 @@ document.addEventListener('keydown', (e) => {
   // While rebinding, the keyboard belongs to the hook. Don't let Space click
   // buttons or Tab wander off.
   if (S.learning) { e.preventDefault(); return; }
-  if (e.key === 'Escape') { if (document.getElementById('theme-panel')) themeClose(); else if (document.getElementById('ctx')) ctxClose(); else if (!e.target.matches('input, textarea, select')) ACT.win_min(); return; }
+  if (IS_MAC && e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && ['m', 'w'].includes(e.key.toLowerCase())) { e.preventDefault(); if (e.key.toLowerCase() === 'm') ACT.win_min(); else ACT.win_close(); return; }
+  if (e.key === 'Escape') { if (document.getElementById('theme-panel')) themeClose(); else if (document.getElementById('ctx')) ctxClose(); else if (!IS_MAC && !e.target.matches('input, textarea, select')) ACT.win_min(); return; }
   if (e.key === 'Enter' && e.target.id === 'custom-dir') ACT.model_dir();
   if ((e.key === 'Enter' || e.key === ' ') && e.target.id === 'f-drop') { e.preventDefault(); ACT.files_browse(); }
   if (e.key === 'Enter' && e.target.matches('input[data-key]')) e.target.blur();

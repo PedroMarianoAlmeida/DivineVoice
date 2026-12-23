@@ -1178,3 +1178,7 @@ body.mac-ui { --nav-w: 240px; --tb-h: 40px; --bar-h: 100px; font-family: -apple-
 .mac-ui .core-row:not(:first-child) .wave-band-2 { fill: var(--fg); opacity: .55; }
 .mac-ui .wave-flat { fill: none; stroke: var(--dim); stroke-width: 1.2; }
 .mac-ui .bar { background: var(--cover); }
+
+/* Leave room for the native macOS traffic lights in the transparent titlebar. */
+.mac-ui .titlebar { padding-left: 88px; }
+.mac-ui .tb-ctl { display: none; }

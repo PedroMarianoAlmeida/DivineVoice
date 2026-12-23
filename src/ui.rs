@@ -175,7 +175,12 @@ pub fn run(state: Arc<State>, open_at_start: bool) -> Result<()> {
                 // never swallow your dictation.)
                 Some(Chrome::Hide) => {
                     state.disarm_bench();
-                    if let Some(s) = &settings { s.window.set_visible(false); }
+                    if let Some(s) = &settings {
+                        #[cfg(target_os = "macos")]
+                        s.window.set_minimized(true);
+                        #[cfg(not(target_os = "macos"))]
+                        s.window.set_visible(false);
+                    }
                 }
                 // Close = to tray too, but the WebView2 process goes with it.
                 Some(Chrome::Close) => {
@@ -236,6 +241,9 @@ pub fn run(state: Arc<State>, open_at_start: bool) -> Result<()> {
             }
 
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
+                // AppKit's native minimize button does not use our IPC path.
+                #[cfg(target_os = "macos")]
+                if settings.as_ref().is_some_and(|s| s.window.is_minimized()) { state.disarm_bench(); }
                 let now = (state.mode(), state.bus_connected.load(std::sync::atomic::Ordering::Acquire));
                 if now != shown {
                     shown = now;
@@ -294,18 +302,21 @@ fn build_settings(
     use tao::platform::windows::WindowBuilderExtWindows;
     #[cfg(target_os = "macos")]
     use tao::platform::macos::WindowBuilderExtMacOS;
-    // Frameless, fixed, no maximise. The titlebar is ours (ui/index.html);
-    // the native shadow stays so it doesn't look like a sticker on the desktop.
+    // macOS uses its real titlebar and window buttons. Other WebView shells
+    // retain the existing custom chrome.
     let window = WindowBuilder::new()
         .with_title(APP)
         .with_inner_size(tao::dpi::LogicalSize::new(WIN_W, WIN_H))
         .with_resizable(false)
         .with_maximizable(false)
-        .with_decorations(false);
+        .with_decorations(cfg!(target_os = "macos"));
     #[cfg(target_os = "windows")]
     let window = window.with_undecorated_shadow(true);
     #[cfg(target_os = "macos")]
-    let window = window.with_has_shadow(true);
+    let window = window.with_has_shadow(true)
+        .with_titlebar_transparent(true)
+        .with_title_hidden(true)
+        .with_fullsize_content_view(true);
     let window = window
         .with_theme(Some(Theme::Dark))
         .with_background_color((28, 26, 27, 255)) // impulse-doom's chocolate: no black flash
